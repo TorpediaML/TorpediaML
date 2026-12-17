@@ -109,8 +109,9 @@ neither the game nor TorpediaML can write their logs.
 ## For modders
 
 `TorpediaML.exe` starts `Torpedia.exe` with two environment variables, set for that process only:
-`DOTNET_STARTUP_HOOKS` loads `TorpediaML.Loader.dll` before the game starts, and `DOTNET_ReadyToRun=0` lets
-Harmony patch game methods. When the game has read its mod list, TorpediaML loads the DLLs in the `Code` folder
+`DOTNET_STARTUP_HOOKS` loads `TorpediaML.Loader.dll` before the game starts, and `DOTNET_ReadyToRunExcludeList`,
+set to the game's own assemblies, makes the runtime compile game methods at run time so that patches reach every
+caller, while the .NET framework keeps its precompiled code. When the game has read its mod list, TorpediaML loads the DLLs in the `Code` folder
 of each enabled mod, in mod list order, and calls every public class that implements `ITorpediaMod`.
 
 [Writing a code mod](docs/modding.md) goes from an empty folder to a mod running in the game, and covers the

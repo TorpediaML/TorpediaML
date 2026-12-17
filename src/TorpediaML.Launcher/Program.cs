@@ -42,11 +42,12 @@ try
     }
 
     // Both variables are set on the game process only, so Torpedia.exe started directly stays unmodded.
-    // DOTNET_STARTUP_HOOKS makes the runtime call the loader before the game's Main. DOTNET_ReadyToRun=0 makes the
-    // runtime compile the game's methods at run time, because Harmony cannot patch the precompiled ones.
+    // DOTNET_STARTUP_HOOKS makes the runtime call the loader before the game's Main. DOTNET_ReadyToRunExcludeList makes
+    // the runtime compile the game's own assemblies at run time, so a patch is not bypassed where precompiled code has
+    // inlined the patched method. The .NET framework keeps its precompiled code. TorpediaML.sh sets the same list.
     ProcessStartInfo start = new(game, args) { WorkingDirectory = gameDirectory, UseShellExecute = false };
     start.Environment["DOTNET_STARTUP_HOOKS"] = loader;
-    start.Environment["DOTNET_ReadyToRun"] = "0";
+    start.Environment["DOTNET_ReadyToRunExcludeList"] = "Brutal.Box2D;Brutal.Buffers;Brutal.Collections;Brutal.Core;Brutal.Glfw;Brutal.Gli;Brutal.ImGui.Abstractions;Brutal.ImGui.Backends;Brutal.ImGui;Brutal.ImGui.Extensions;Brutal.ImPlot;Brutal.Interop;Brutal.Ktx;Brutal.Localization;Brutal.Logging;Brutal.Maths;Brutal.Memory;Brutal.Miniaudio;Brutal.Monitor.Common;Brutal.Monitor.Host;Brutal.Numerics;Brutal.OpenGl;Brutal.ShaderC;Brutal.Stb;Brutal.Strings;Brutal.Texture.Abstractions;Brutal.Texture;Brutal.Vulkan.Abstractions;Brutal.Vulkan;Torpedia;Torpedia.Profiling";
     Process.Start(start)?.Dispose();
     return 0;
 }
