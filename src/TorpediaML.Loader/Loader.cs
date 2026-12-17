@@ -39,6 +39,10 @@ internal static class Loader
         AppDomain.CurrentDomain.UnhandledException += ModdedMark.OnUnhandledException;
         try
         {
+            if (OperatingSystem.IsLinux())
+            {
+                JitLocator.Install(Path.Combine(_probeDirectories[0], "libclrjit.so"));
+            }
             Patch(game);
         }
         finally

@@ -4,7 +4,7 @@ TorpediaML (Torpedia Mod Loader) is an unofficial mod loader for Torpedia. The g
 With TorpediaML a mod folder can also carry a .NET DLL that runs inside the game.
 
 TorpediaML changes nothing in the game install. Starting `Torpedia.exe` directly still gives
-the unmodded game. Windows only.
+the unmodded game. Windows and Linux.
 
 TorpediaML is a fan project. It is not affiliated with, endorsed by or supported by RocketWerkz Studios
 Limited, the developer of Torpedia. Do not report problems with a modded game to them.
@@ -26,6 +26,10 @@ Limited, the developer of Torpedia. Do not report problems with a modded game to
 
 3. Start the game with `TorpediaML.exe`. Any arguments are passed on to the game. The main menu shows the running
    TorpediaML version in its bottom-right corner.
+
+On Linux, unpack `TorpediaML-<version>-linux.tar.gz` into the game folder instead and start the game with
+`./TorpediaML.sh`. The game folder then holds `torpedia`, `TorpediaML.sh` and the `TorpediaML` folder, which also
+contains `libclrjit.so`. Mods go in `~/Documents/My Games/Torpedia/Mods`.
 
 ### Load mods
 
@@ -51,7 +55,7 @@ Without it the game disables the mod for that session and says why.
 
 When a newer TorpediaML is released, a popup in the game offers it shortly after the game starts. Update downloads
 it while you wait, then Restart now closes the game and starts it again with the new version. Later on that last
-step applies the update the next time you start `TorpediaML.exe`. Skip this version stops the popup until a newer
+step applies the update the next time you start `TorpediaML.exe` (`TorpediaML.sh` on Linux). Skip this version stops the popup until a newer
 release comes out.
 
 The check asks GitHub for the latest release and sends nothing about you or your game. To turn it off, create an
@@ -126,7 +130,9 @@ have been extracted there (`TorpediaML.exe --extract-refs refs`), and otherwise 
 declares only what the loader uses and is never shipped. Release builds use the stubs. To use them with `refs`
 present, add `-p:UseStubs=true`.
 
-`scripts/release.ps1` writes `dist/TorpediaML-<version>.zip`, the same zip a release carries. The version is set once,
+`scripts/release.ps1` writes `dist/TorpediaML-<version>.zip`, the same zip a release carries. On Linux it also
+writes `dist/TorpediaML-<version>-linux.tar.gz`, which needs a C compiler for the stand-in `libclrjit.so` (see
+`src/TorpediaML.Loader/JitLocator.cs`). The version is set once,
 in `Directory.Build.props`.
 
 To release, push a tag that is the version number, such as `0.2.0`. The workflow in `.github/workflows` builds,

@@ -27,7 +27,9 @@ jobs:
         if: github.ref_type == 'tag'
         with:
           name: release
-          path: dist/*.zip
+          path: |
+            dist/*.zip
+            dist/*.tar.gz
           if-no-files-found: error
 
   # The only job that can write to the repository. It runs no code from the repository.
@@ -41,7 +43,7 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: release
-      - run: gh release create "$GITHUB_REF_NAME" "TorpediaML-$GITHUB_REF_NAME.zip" --title "TorpediaML $GITHUB_REF_NAME" --generate-notes
+      - run: gh release create "$GITHUB_REF_NAME" "TorpediaML-$GITHUB_REF_NAME.zip" "TorpediaML-$GITHUB_REF_NAME-linux.tar.gz" --title "TorpediaML $GITHUB_REF_NAME" --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

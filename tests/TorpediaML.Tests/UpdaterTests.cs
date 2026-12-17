@@ -1,3 +1,4 @@
+using System.Formats.Tar;
 using System.IO.Compression;
 
 namespace TorpediaML.Tests;
@@ -147,6 +148,37 @@ public sealed class UpdaterTests : IDisposable
         using ZipArchive zip = Zip("TorpediaML.exe", "TorpediaML/0Harmony.dll");
 
         Assert.Throws<InvalidDataException>(() => Updater.ExtractRelease(zip, Path.Combine(_folder, "update")));
+    }
+
+    [Fact]
+    public void ExtractLinuxRelease_extracts_the_script_and_the_TorpediaML_folder_with_permissions()
+    {
+        string stage = Path.Combine(_folder, "update");
+        MemoryStream gzip = new();
+        using (GZipStream compress = new(gzip, CompressionMode.Compress, leaveOpen: true))
+        using (TarWriter writer = new(compress))
+        {
+            writer.WriteEntry(new PaxTarEntry(TarEntryType.Directory, "./TorpediaML/"));
+            foreach (string name in new[] { "./TorpediaML.sh", "./TorpediaML/TorpediaML.Loader.dll", "./torpedia" })
+            {
+                writer.WriteEntry(new PaxTarEntry(TarEntryType.RegularFile, name)
+                {
+                    DataStream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(name)),
+                    Mode = (UnixFileMode)0b111_101_101,
+                });
+            }
+        }
+        gzip.Position = 0;
+
+        Updater.ExtractLinuxRelease(gzip, stage);
+
+        Assert.Equal(
+            ["TorpediaML.sh", Path.Combine("TorpediaML", "TorpediaML.Loader.dll")],
+            Directory.GetFiles(stage, "*", SearchOption.AllDirectories).Select(file => Path.GetRelativePath(stage, file)).Order());
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.True(File.GetUnixFileMode(Path.Combine(stage, "TorpediaML.sh")).HasFlag(UnixFileMode.UserExecute));
+        }
     }
 
     /// <summary>
