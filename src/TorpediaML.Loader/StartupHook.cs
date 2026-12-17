@@ -20,7 +20,7 @@ internal static class StartupHook
         }
         catch (Exception e)
         {
-            LogFile.Write("TorpediaML failed to start; the game continues without code mods: " + e);
+            LogFile.Error("TorpediaML failed to start; the game continues without code mods: " + e);
         }
     }
 }

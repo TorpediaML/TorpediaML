@@ -36,6 +36,7 @@ internal static class Loader
         // Harmony and mod dependencies are not on the game's probing path. This must be in place before any method
         // that touches a Harmony type is compiled, so those live in separate NoInlining methods.
         AssemblyLoadContext.Default.Resolving += Resolve;
+        AppDomain.CurrentDomain.UnhandledException += ModdedMark.OnUnhandledException;
         try
         {
             Patch(game);
@@ -57,7 +58,7 @@ internal static class Loader
         }
         catch (Exception e)
         {
-            LogFile.Write("update check did not start: " + e);
+            LogFile.Error("update check did not start: " + e);
         }
     }
 
@@ -113,7 +114,7 @@ internal static class Loader
         }
         catch (Exception e)
         {
-            LogFile.Write("code mods were not loaded: " + e);
+            LogFile.Error("code mods were not loaded: " + e);
         }
     }
 
@@ -165,6 +166,7 @@ internal static class Loader
 
         List<CodeMod> mods = ModDiscovery.Find(entries, folders);
         LogFile.Write($"{mods.Count} enabled code mod(s) in {modsRoot}");
+        ModdedMark.Write(mods.ConvertAll(mod => mod.Id));
         foreach (CodeMod mod in mods)
         {
             Load(mod);
@@ -198,7 +200,7 @@ internal static class Loader
         }
         catch (Exception e)
         {
-            LogFile.Write($"{mod.Id} failed to load and was skipped: {e}");
+            LogFile.Error($"{mod.Id} failed to load and was skipped: {e}");
         }
     }
 

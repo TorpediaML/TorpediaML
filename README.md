@@ -33,8 +33,19 @@ Limited, the developer of Torpedia. Do not report problems with a modded game to
 > network and start programs, and TorpediaML cannot limit it. Install code mods only from people you trust. This
 > includes updates: an update can add code to a mod that had none, and it runs the next time you start the game.
 
-Code mods install like any other mod: put the mod folder in the game's Mods folder,
-`Documents\My Games\Torpedia\Mods`, and enable it in the game's mod list. A code mod needs TorpediaML. Without it the game disables the mod for that session and says why.
+Mods go in `Documents\My Games\Torpedia\Mods`, one folder for each mod. They do not go in the game folder or its
+`TorpediaML` folder. Create the `Mods` folder if it is not there. `mod.toml` must be directly inside the mod's own
+folder:
+
+```
+Documents\My Games\Torpedia\Mods\
+  SomeMod\
+    mod.toml
+    Code\SomeMod.dll
+```
+
+Then start the game with `TorpediaML.exe` and enable the mod in the game's mod list. A code mod needs TorpediaML.
+Without it the game disables the mod for that session and says why.
 
 ### Updates
 
@@ -55,6 +66,36 @@ Delete `TorpediaML.exe` and the `TorpediaML` folder.
 TorpediaML writes `TorpediaML.log` next to the game's own logs, in `Documents\My Games\Torpedia\Logs`.
 It lists which code mods loaded and any that failed. Each launch starts a new log and keeps the one before it as
 `TorpediaML.previous.log`.
+
+Every line has the time, the level, who wrote it in brackets, and the message. `[TorpediaML]` is the loader and
+any other name is a mod's id:
+
+```
+12:50:19.865  INFO [TorpediaML] botany: TorpediaBotany.BotanyMod.OnLoad ran
+12:50:19.878  WARN [samplemod] settings.toml not found, using the defaults
+12:50:19.919 ERROR [TorpediaML] samplemod failed to load and was skipped: System.InvalidOperationException: ...
+```
+
+#### Reporting a crash
+
+A game started through TorpediaML is marked as modded in the game's own log, `Torpedia.<date>-<time>.<number>.log`,
+with the loader version and the enabled code mods:
+
+```
+12:51:04.429  INFO [TorpediaML] this game is modded: TorpediaML 0.2.0, code mods: botany, fisheries
+```
+
+The game's crash log, `Torpedia.<date>-<time>.<number>.previous-crash.log`, carries the same line without the
+time and level, and carries it again just above the error when the crash was an unhandled exception:
+
+```
+[TorpediaML] this game is modded: TorpediaML 0.2.0, code mods: botany, fisheries
+Unhandled exception System.InvalidOperationException: ...
+```
+
+Starting `Torpedia.exe` directly writes no such line. If a crash only happens when the game is started through
+TorpediaML, report it to the mod's author or to TorpediaML with `TorpediaML.log`, not to the game's developers.
+What mods log goes to `TorpediaML.log` only, so a crash log alone does not show it.
 
 The logs contain folder paths, which can include your Windows user name. Check them before you share them.
 
