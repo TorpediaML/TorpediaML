@@ -4,7 +4,7 @@ A Torpedia mod is a folder with a `mod.toml` and the XML, texture and audio file
 the folder can also hold a `Code` folder of .NET assemblies that run inside the game.
 
 This guide builds a small code mod from nothing. You need the [.NET 10 SDK](https://dotnet.microsoft.com/download)
-and a game folder with TorpediaML installed (see the [README](../README.md#install)).
+and TorpediaML installed (see the [README](../README.md#install)).
 
 ## 1. Collect what the mod compiles against
 
@@ -21,11 +21,12 @@ The game's assemblies are inside `Torpedia.exe`, so the compiler cannot see them
 together with TorpediaML and Harmony. In PowerShell, from the `MyMod` folder:
 
 ```
-Start-Process "<path to Torpedia folder>\TorpediaML.exe" -ArgumentList '--extract-refs','refs' -Wait
-Copy-Item "<path to Torpedia folder>\TorpediaML\*.dll" refs
+Start-Process "<path to TorpediaML>\TorpediaML.exe" -ArgumentList '--extract-refs','refs' -Wait
+Copy-Item "<path to TorpediaML>\TorpediaML\*.dll" refs
 ```
 
-Replace `<path to Torpedia folder>` with the folder that holds `Torpedia.exe`, usually `C:\Ahwoo\Games\Torpedia`. Run both again after each game or TorpediaML
+Replace `<path to TorpediaML>` with the folder that holds `TorpediaML.exe`. The first command finds the game as
+described in the [README](../README.md#install). Run both again after each game or TorpediaML
 update. A message box appears if the first one fails.
 
 The game's assemblies belong to the game. `.gitignore` keeps `refs` out of your repository; do not publish it.

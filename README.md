@@ -13,23 +13,27 @@ Limited, the developer of Torpedia. Do not report problems with a modded game to
 
 ### Install
 
-1. Open the Torpedia game folder, usually `C:\Ahwoo\Games\Torpedia`.
-2. Download `TorpediaML-<version>.zip` from the [Releases page](https://github.com/TorpediaML/TorpediaML/releases) and unzip it into that folder, so
-   that the game folder holds:
+1. Download `TorpediaML-<version>.zip` from the [Releases page](https://github.com/TorpediaML/TorpediaML/releases) and unzip it into a folder of your
+   choice, such as `Documents\TorpediaML`. Outside the game folder it is not touched by game updates. The folder
+   then holds:
 
    ```
-   Torpedia.exe
    TorpediaML.exe
    TorpediaML\TorpediaML.Loader.dll
    TorpediaML\0Harmony.dll
    ```
 
+2. TorpediaML looks for the game in `C:\Ahwoo\Games\Torpedia`, or next to `TorpediaML.exe`. If the game is
+   elsewhere, write its folder into a text file named `game-path` in the `TorpediaML` folder.
 3. Start the game with `TorpediaML.exe`. Any arguments are passed on to the game. The main menu shows the running
    TorpediaML version in its bottom-right corner.
 
-On Linux, unpack `TorpediaML-<version>-linux.tar.gz` into the game folder instead and start the game with
-`./TorpediaML.sh`. The game folder then holds `torpedia`, `TorpediaML.sh` and the `TorpediaML` folder, which also
-contains `libclrjit.so`. Mods go in `~/Documents/My Games/Torpedia/Mods`.
+On Linux, unpack `TorpediaML-<version>-linux.tar.gz` instead into a folder of your choice, such as
+`~/TorpediaML`, and start the game with `./TorpediaML.sh`. The folder then holds `TorpediaML.sh` and the
+`TorpediaML` folder, which also contains `libclrjit.so`. TorpediaML looks for the game in `~/Games/Ahwoo/Torpedia`,
+or next to `TorpediaML.sh`. If the game is elsewhere, write its folder into `TorpediaML/game-path`, for example
+with `echo ~/path/to/Torpedia > TorpediaML/game-path`. Errors are printed to the terminal. Mods go in
+`~/Documents/My Games/Torpedia/Mods`.
 
 ### Load mods
 
@@ -37,7 +41,7 @@ contains `libclrjit.so`. Mods go in `~/Documents/My Games/Torpedia/Mods`.
 > network and start programs, and TorpediaML cannot limit it. Install code mods only from people you trust. This
 > includes updates: an update can add code to a mod that had none, and it runs the next time you start the game.
 
-Mods go in `Documents\My Games\Torpedia\Mods`, one folder for each mod. They do not go in the game folder or its
+Mods go in `Documents\My Games\Torpedia\Mods`, one folder for each mod. They do not go in the game folder or the
 `TorpediaML` folder. Create the `Mods` folder if it is not there. `mod.toml` must be directly inside the mod's own
 folder:
 
@@ -48,7 +52,7 @@ Documents\My Games\Torpedia\Mods\
     Code\SomeMod.dll
 ```
 
-Then start the game with `TorpediaML.exe` and enable the mod in the game's mod list. A code mod needs TorpediaML.
+Then start the game with `TorpediaML.exe` (`TorpediaML.sh` on Linux) and enable the mod in the game's mod list. A code mod needs TorpediaML.
 Without it the game disables the mod for that session and says why.
 
 ### Updates
@@ -63,7 +67,7 @@ empty file named `no-update` in the `TorpediaML` folder.
 
 ### Uninstall
 
-Delete `TorpediaML.exe` and the `TorpediaML` folder.
+Delete `TorpediaML.exe` (`TorpediaML.sh` on Linux) and the `TorpediaML` folder.
 
 ### Logs
 
@@ -108,7 +112,8 @@ neither the game nor TorpediaML can write their logs.
 
 ## For modders
 
-`TorpediaML.exe` starts `Torpedia.exe` with two environment variables, set for that process only:
+`TorpediaML.exe` (`TorpediaML.sh` on Linux) starts the game with two environment variables, set for that process
+only:
 `DOTNET_STARTUP_HOOKS` loads `TorpediaML.Loader.dll` before the game starts, and `DOTNET_ReadyToRunExcludeList`,
 set to the game's own assemblies, lets Harmony patch game methods while the .NET framework keeps its precompiled
 code. When the game has read its mod list, TorpediaML loads the DLLs in the `Code` folder of each enabled mod, in

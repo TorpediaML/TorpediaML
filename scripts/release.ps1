@@ -1,4 +1,4 @@
-# Builds dist/TorpediaML-<version>.zip, which unzips into the Torpedia game folder, and on Linux also
+# Builds dist/TorpediaML-<version>.zip, which unzips into any folder, and on Linux also
 # dist/TorpediaML-<version>-linux.tar.gz.
 # The version defaults to the one in Directory.Build.props.
 param([string]$Version)
