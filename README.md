@@ -14,7 +14,7 @@ Limited, the developer of Torpedia. Do not report problems with a modded game to
 ### Install
 
 1. Open the Torpedia game folder, usually `C:\Ahwoo\Games\Torpedia`.
-2. Download `TorpediaML-<version>.zip` from the [Releases page](https://github.com/NitroEvil/TorpediaML/releases) and unzip it into that folder, so
+2. Download `TorpediaML-<version>.zip` from the [Releases page](https://github.com/TorpediaML/TorpediaML/releases) and unzip it into that folder, so
    that the game folder holds:
 
    ```
