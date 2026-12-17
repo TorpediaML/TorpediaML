@@ -1,8 +1,9 @@
 namespace TorpediaML.Launcher;
 
 /// <summary>
-/// Copies the game's managed assemblies out of Torpedia.exe, which holds them as a .NET single-file bundle, so that
-/// mods can compile against them.
+/// Reads the game's managed assemblies out of Torpedia.exe, which holds them as a .NET single-file bundle: copies them
+/// so that mods can compile against them, and lists their names so that the launcher can exclude them from precompiled
+/// code.
 /// </summary>
 public static class Bundle
 {
@@ -24,6 +25,40 @@ public static class Bundle
     /// <returns>The number of assemblies copied.</returns>
     /// <exception cref="InvalidDataException">The file is not a bundle, has an unknown layout or holds a compressed assembly.</exception>
     public static int ExtractAssemblies(string exePath, string folder)
+    {
+        (byte[] exe, List<(long Offset, long Size, long CompressedSize, string Path)> assemblies) = ReadAssemblies(exePath);
+        foreach ((_, _, long compressedSize, string path) in assemblies)
+        {
+            if (compressedSize != 0)
+            {
+                throw new InvalidDataException($"{path} is compressed in {exePath}, which TorpediaML cannot read.");
+            }
+        }
+
+        foreach ((long offset, long size, _, string path) in assemblies)
+        {
+            string target = Path.Combine(folder, path);
+            Directory.CreateDirectory(Path.GetDirectoryName(target) ?? folder);
+            File.WriteAllBytes(target, exe.AsSpan(checked((int)offset), checked((int)size)));
+        }
+        return assemblies.Count;
+    }
+
+    /// <summary>
+    /// Lists the simple names of the managed assemblies in Torpedia.exe at <paramref name="exePath"/>, each once, in bundle
+    /// order. A compressed assembly is listed too.
+    /// </summary>
+    /// <exception cref="InvalidDataException">The file is not a bundle or has an unknown layout.</exception>
+    public static IReadOnlyList<string> AssemblyNames(string exePath) =>
+        [.. ReadAssemblies(exePath).Assemblies
+            .Select(assembly => Path.GetFileNameWithoutExtension(assembly.Path))
+            .Distinct(StringComparer.OrdinalIgnoreCase)];
+
+    /// <summary>
+    /// Reads Torpedia.exe at <paramref name="exePath"/> and the bundle entries of its managed assemblies.
+    /// </summary>
+    /// <exception cref="InvalidDataException">The file is not a bundle or has an unknown layout.</exception>
+    private static (byte[] Exe, List<(long Offset, long Size, long CompressedSize, string Path)> Assemblies) ReadAssemblies(string exePath)
     {
         byte[] exe = File.ReadAllBytes(exePath);
         int signatureAt = exe.AsSpan().IndexOf(Signature);
@@ -49,7 +84,7 @@ public static class Bundle
             reader.BaseStream.Position += 5 * sizeof(long);
         }
 
-        List<(long Offset, long Size, string Path)> assemblies = [];
+        List<(long Offset, long Size, long CompressedSize, string Path)> assemblies = [];
         for (int i = 0; i < fileCount; i++)
         {
             long offset = reader.ReadInt64();
@@ -57,23 +92,11 @@ public static class Bundle
             long compressedSize = major >= 6 ? reader.ReadInt64() : 0;
             byte type = reader.ReadByte();
             string path = reader.ReadString();
-            if (type != _assemblyType)
+            if (type == _assemblyType)
             {
-                continue;
+                assemblies.Add((offset, size, compressedSize, path));
             }
-            if (compressedSize != 0)
-            {
-                throw new InvalidDataException($"{path} is compressed in {exePath}, which TorpediaML cannot read.");
-            }
-            assemblies.Add((offset, size, path));
         }
-
-        foreach ((long offset, long size, string path) in assemblies)
-        {
-            string target = Path.Combine(folder, path);
-            Directory.CreateDirectory(Path.GetDirectoryName(target) ?? folder);
-            File.WriteAllBytes(target, exe.AsSpan(checked((int)offset), checked((int)size)));
-        }
-        return assemblies.Count;
+        return (exe, assemblies);
     }
 }
