@@ -137,11 +137,11 @@ any XML def, so a tag registered in `OnLoad` is known by the time your XML is re
 4. Open `Documents\My Games\Torpedia\Logs\TorpediaML.log`. Each launch starts a new log and keeps the one before it as `TorpediaML.previous.log`:
 
    ```
-   TorpediaML 0.1.0 on Torpedia 0.1.6061.0+a0c04714d
-   20:10:50.914 patched the game's mod boot
-   20:10:54.596 1 enabled code mod(s) in ...\Mods
-   20:10:54.598 [mymod] Hello from ...\Mods\MyMod
-   20:10:54.599 mymod: MyMod.MyMod.OnLoad ran
+   20:10:50.412  INFO [TorpediaML] TorpediaML 0.1.0 on Torpedia 0.1.6061.0+a0c04714d
+   20:10:50.914  INFO [TorpediaML] patched the game's mod boot
+   20:10:54.596  INFO [TorpediaML] 1 enabled code mod(s) in ...\Mods
+   20:10:54.598  INFO [mymod] Hello from ...\Mods\MyMod
+   20:10:54.599  INFO [TorpediaML] mymod: MyMod.MyMod.OnLoad ran
    ```
 
 The log also records TorpediaML's check for a newer release. When there is one, a popup offers it in the game. If
@@ -167,10 +167,43 @@ public sealed class ModContext
     public string ModId { get; }                              // id from mod.toml
     public string ModDirectory { get; }                       // the folder holding mod.toml
     public Harmony Harmony { get; }                           // Harmony instance, id = mod id
-    public void Log(string message);                          // writes to TorpediaML.log
+    public void Log(string message);                          // INFO line in TorpediaML.log
+    public void LogWarning(string message);                   // WARN line
+    public void LogError(string message);                     // ERROR line
     public void RegisterDefTag(string tag, Type defType);     // new XML tag
 }
 ```
+
+### Logging
+
+Write your mod's messages with `Log`, `LogWarning` and `LogError` instead of a log file of your own. Each line
+goes to `TorpediaML.log` with the time, the level and your mod id, in order with the loader's and other mods'
+lines, so a player has one file to send:
+
+```
+20:11:32.105  WARN [mymod] no bait in the trap, using the default
+20:11:40.870 ERROR [mymod] could not read ...\Mods\MyMod\settings.toml
+```
+
+The context is only handed to `OnLoad`. Keep it in a field to log later, for example from a Harmony patch:
+
+```csharp
+public sealed class MyMod : ITorpediaMod
+{
+    internal static ModContext Context { get; private set; } = null!;
+
+    public void OnLoad(ModContext context)
+    {
+        Context = context;
+    }
+}
+```
+
+Each call opens the file and appends one line, so log when something changes or fails, not on every tick or
+frame.
+
+These lines go to `TorpediaML.log` only, not to the game's own log. The game's log and crash log carry one line
+from TorpediaML naming the enabled code mods; see "Reporting a crash" in the README.
 
 ### New XML tags
 
