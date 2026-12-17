@@ -33,8 +33,19 @@ Limited, the developer of Torpedia. Do not report problems with a modded game to
 > network and start programs, and TorpediaML cannot limit it. Install code mods only from people you trust. This
 > includes updates: an update can add code to a mod that had none, and it runs the next time you start the game.
 
-Code mods install like any other mod: put the mod folder in the game's Mods folder,
-`Documents\My Games\Torpedia\Mods`, and enable it in the game's mod list. A code mod needs TorpediaML. Without it the game disables the mod for that session and says why.
+Mods go in `Documents\My Games\Torpedia\Mods`, one folder for each mod. They do not go in the game folder or its
+`TorpediaML` folder. Create the `Mods` folder if it is not there. `mod.toml` must be directly inside the mod's own
+folder:
+
+```
+Documents\My Games\Torpedia\Mods\
+  SomeMod\
+    mod.toml
+    Code\SomeMod.dll
+```
+
+Then start the game with `TorpediaML.exe` and enable the mod in the game's mod list. A code mod needs TorpediaML.
+Without it the game disables the mod for that session and says why.
 
 ### Updates
 
