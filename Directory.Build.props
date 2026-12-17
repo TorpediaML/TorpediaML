@@ -1,0 +1,9 @@
+<Project>
+
+  <PropertyGroup>
+    <Version>0.1.0</Version>
+    <!-- Embedded so stack traces in TorpediaML.log carry file names and line numbers with no .pdb to ship. -->
+    <DebugType>embedded</DebugType>
+  </PropertyGroup>
+
+</Project>

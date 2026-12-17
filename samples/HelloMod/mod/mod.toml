@@ -1,0 +1,8 @@
+id = "hellomod"
+name = "Hello Mod"
+version = "0.1.0"
+author = "TorpediaML"
+description = "The smallest TorpediaML code mod."
+assets = [
+"Data/Hello.xml",
+]

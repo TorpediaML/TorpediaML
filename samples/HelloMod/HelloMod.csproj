@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- refs\ holds the game assemblies that TorpediaML.exe copies out with its extract-refs option; see README. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <GameRefs>$(MSBuildThisFileDirectory)..\..\refs\</GameRefs>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="Torpedia" HintPath="$(GameRefs)Torpedia.dll" Private="false" />
+    <ProjectReference Include="..\..\src\TorpediaML.Loader\TorpediaML.Loader.csproj" Private="false" />
+  </ItemGroup>
+
+  <!-- Only the mod's own DLL goes in mod\Code; TorpediaML and Harmony are already loaded by the game. -->
+  <Target Name="CopyToMod" AfterTargets="Build">
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(MSBuildThisFileDirectory)mod\Code" />
+  </Target>
+
+</Project>
