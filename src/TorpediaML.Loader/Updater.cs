@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Formats.Tar;
 using System.IO.Compression;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -16,8 +17,8 @@ internal sealed record Release(string Tag, string? Notes);
 
 /// <summary>
 /// Looks for a newer TorpediaML on GitHub Releases in the background and offers it in the game's UI. An accepted update
-/// is downloaded and staged in TorpediaML\update, with a ready marker written last; TorpediaML.exe moves it into place
-/// on its next start, when no file is locked by the game.
+/// is downloaded and staged in TorpediaML\update, with a ready marker written last; the launcher, TorpediaML.exe or on
+/// Linux TorpediaML.sh, moves it into place on its next start, when no file is locked by the game.
 /// </summary>
 internal static partial class Updater
 {
@@ -138,27 +139,55 @@ internal static partial class Updater
     /// nothing else.
     /// </summary>
     /// <exception cref="InvalidDataException">An entry points outside <paramref name="stage"/>, or the zip lacks the launcher or the loader.</exception>
-    internal static void ExtractRelease(ZipArchive archive, string stage)
+    internal static void ExtractRelease(ZipArchive archive, string stage) => ExtractRelease(
+        archive.Entries.Select(entry => (entry.FullName, (Action<string>)(target => entry.ExtractToFile(target, overwrite: true)))),
+        stage,
+        "TorpediaML.exe");
+
+    /// <summary>
+    /// Extracts TorpediaML.sh and the files under TorpediaML/ from a Linux release .tar.gz into <paramref name="stage"/>,
+    /// keeping their permissions, and nothing else.
+    /// </summary>
+    internal static void ExtractLinuxRelease(Stream gzip, string stage)
+    {
+        using GZipStream tar = new(gzip, CompressionMode.Decompress);
+        using TarReader reader = new(tar);
+        ExtractRelease(Files(reader), stage, "TorpediaML.sh");
+
+        static IEnumerable<(string, Action<string>)> Files(TarReader reader)
+        {
+            while (reader.GetNextEntry() is TarEntry entry)
+            {
+                if (entry.EntryType is TarEntryType.RegularFile or TarEntryType.V7RegularFile)
+                {
+                    yield return (entry.Name, target => entry.ExtractToFile(target, overwrite: true));
+                }
+            }
+        }
+    }
+
+    private static void ExtractRelease(IEnumerable<(string Name, Action<string> Extract)> entries, string stage, string launcherName)
     {
         string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(stage)) + Path.DirectorySeparatorChar;
         bool launcher = false;
         bool loader = false;
-        foreach (ZipArchiveEntry entry in archive.Entries)
+        foreach ((string entry, Action<string> extract) in entries)
         {
-            // Zips written by Windows PowerShell separate folders with a backslash.
-            string name = entry.FullName.Replace('\\', '/');
-            if (name.EndsWith('/') || (name != "TorpediaML.exe" && !name.StartsWith("TorpediaML/", StringComparison.Ordinal)))
+            // Zips written by Windows PowerShell separate folders with a backslash, tar starts names with ./.
+            string name = entry.Replace('\\', '/');
+            name = name.StartsWith("./", StringComparison.Ordinal) ? name[2..] : name;
+            if (name.EndsWith('/') || (name != launcherName && !name.StartsWith("TorpediaML/", StringComparison.Ordinal)))
             {
                 continue;
             }
             string target = Path.GetFullPath(Path.Combine(root, name));
             if (!target.StartsWith(root, StringComparison.OrdinalIgnoreCase))
             {
-                throw new InvalidDataException($"{entry.FullName} in the download points outside the update folder.");
+                throw new InvalidDataException($"{entry} in the download points outside the update folder.");
             }
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            entry.ExtractToFile(target, overwrite: true);
-            launcher |= name == "TorpediaML.exe";
+            extract(target);
+            launcher |= name == launcherName;
             loader |= name == "TorpediaML/TorpediaML.Loader.dll";
         }
         if (!launcher || !loader)
@@ -168,7 +197,7 @@ internal static partial class Updater
     }
 
     /// <summary>
-    /// Downloads the release zip for <paramref name="tag"/> and stages it for the launcher, reporting progress as a
+    /// Downloads the release for <paramref name="tag"/> and stages it for the launcher, reporting progress as a
     /// percentage when the size is known. On failure or cancellation nothing stays staged.
     /// </summary>
     public static async Task Stage(string tag, Action<int> progress, CancellationToken cancel)
@@ -178,15 +207,16 @@ internal static partial class Updater
         Directory.CreateDirectory(stage);
         try
         {
-            string zip = Path.Combine(stage, $"TorpediaML-{tag}.zip");
+            string asset = OperatingSystem.IsWindows() ? $"TorpediaML-{tag}.zip" : $"TorpediaML-{tag}-linux.tar.gz";
+            string download = Path.Combine(stage, asset);
             using (HttpClient http = CreateClient(redirects: true, TimeSpan.FromSeconds(30)))
             using (HttpResponseMessage response = await http.GetAsync(
-                $"{ReleasesUrl}/download/{tag}/TorpediaML-{tag}.zip", HttpCompletionOption.ResponseHeadersRead, cancel))
+                $"{ReleasesUrl}/download/{tag}/{asset}", HttpCompletionOption.ResponseHeadersRead, cancel))
             {
                 response.EnsureSuccessStatusCode();
                 long length = response.Content.Headers.ContentLength ?? 0;
                 await using Stream source = await response.Content.ReadAsStreamAsync(cancel);
-                await using FileStream target = File.Create(zip);
+                await using FileStream target = File.Create(download);
                 byte[] buffer = new byte[81920];
                 long done = 0;
                 int read;
@@ -200,11 +230,17 @@ internal static partial class Updater
                     }
                 }
             }
-            using (ZipArchive archive = ZipFile.OpenRead(zip))
+            if (OperatingSystem.IsWindows())
             {
+                using ZipArchive archive = ZipFile.OpenRead(download);
                 ExtractRelease(archive, stage);
             }
-            File.Delete(zip);
+            else
+            {
+                using FileStream archive = File.OpenRead(download);
+                ExtractLinuxRelease(archive, stage);
+            }
+            File.Delete(download);
             File.WriteAllText(Path.Combine(stage, "ready"), tag);
             LogFile.Write($"TorpediaML {tag} is staged in {stage}");
         }
@@ -216,7 +252,7 @@ internal static partial class Updater
     }
 
     /// <summary>
-    /// Starts TorpediaML.exe, which waits for this game to exit, applies the staged update and starts the game again with
+    /// Starts the launcher, which waits for this game to exit, applies the staged update and starts the game again with
     /// the same arguments, then asks the game to exit.
     /// </summary>
     public static void Restart()
@@ -229,7 +265,7 @@ internal static partial class Updater
 
         string gameDirectory = Path.GetDirectoryName(_folder)!;
         ProcessStartInfo start = new(
-            Path.Combine(gameDirectory, "TorpediaML.exe"),
+            Path.Combine(gameDirectory, OperatingSystem.IsWindows() ? "TorpediaML.exe" : "TorpediaML.sh"),
             ["--after-exit", Environment.ProcessId.ToString(), .. Environment.GetCommandLineArgs()[1..]])
         {
             WorkingDirectory = gameDirectory,
@@ -355,14 +391,20 @@ internal static partial class Updater
     private static void OpenPopup(Release release) => UpdatePopup.Open(release);
 
     // On its own thread so neither the game's frame nor the check waits for the player. 0x40 is the information icon and
-    // 0x40000 keeps the box above the game window.
-    private static void ShowMessageBox(Release release) =>
+    // 0x40000 keeps the box above the game window. Linux has none; the log already names the release.
+    private static void ShowMessageBox(Release release)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
         new Thread(() => MessageBoxW(
             0,
             $"TorpediaML {release.Tag} is available. You have {Current.ToString(3)}.\n\nDownload it from {ReleaseUrl(release.Tag)}",
             "TorpediaML",
             0x40 | 0x40000))
         { IsBackground = true }.Start();
+    }
 
     [GeneratedRegex("^[0-9]+\\.[0-9]+\\.[0-9]+$")]
     private static partial Regex TagPattern();
