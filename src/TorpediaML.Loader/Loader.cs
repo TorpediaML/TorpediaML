@@ -36,7 +36,29 @@ internal static class Loader
         // Harmony and mod dependencies are not on the game's probing path. This must be in place before any method
         // that touches a Harmony type is compiled, so those live in separate NoInlining methods.
         AssemblyLoadContext.Default.Resolving += Resolve;
-        Patch(game);
+        try
+        {
+            Patch(game);
+        }
+        finally
+        {
+            // Also after a failed patch, so a loader broken by a game update can still offer its fix.
+            StartUpdater();
+        }
+    }
+
+    // Separate and guarded so that nothing in the updater, including a game type it cannot find, affects mod loading.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void StartUpdater()
+    {
+        try
+        {
+            Updater.Start();
+        }
+        catch (Exception e)
+        {
+            LogFile.Write("update check did not start: " + e);
+        }
     }
 
     internal static void AddDefTag(string tag, Type defType)

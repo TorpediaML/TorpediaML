@@ -5,6 +5,9 @@
     <Platform Name="x86" />
   </Configurations>
   <Folder Name="/src/">
+    <Project Path="src/Torpedia.Stubs/Brutal.ImGui/Brutal.ImGui.Stubs.csproj" />
+    <Project Path="src/Torpedia.Stubs/Brutal.Numerics/Brutal.Numerics.Stubs.csproj" />
+    <Project Path="src/Torpedia.Stubs/Torpedia.Stubs.csproj" />
     <Project Path="src/TorpediaML.Launcher/TorpediaML.Launcher.csproj" />
     <Project Path="src/TorpediaML.Loader/TorpediaML.Loader.csproj" />
   </Folder>

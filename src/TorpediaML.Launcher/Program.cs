@@ -12,6 +12,25 @@ try
         return 0;
     }
 
+    // The loader starts TorpediaML.exe this way to restart the game after staging an update. The update can be applied
+    // only once the game has exited and released the loader's files.
+    if (args is ["--after-exit", string processId, .. string[] rest])
+    {
+        WaitForExit(int.Parse(processId));
+        args = rest;
+    }
+    if (ApplyUpdate(gameDirectory))
+    {
+        // The new TorpediaML.exe finishes the start, and deletes this one once it has exited.
+        ProcessStartInfo next = new(Path.Combine(gameDirectory, "TorpediaML.exe"), ["--after-exit", Environment.ProcessId.ToString(), .. args])
+        {
+            WorkingDirectory = gameDirectory,
+            UseShellExecute = false,
+        };
+        Process.Start(next)?.Dispose();
+        return 0;
+    }
+
     string loader = Path.Combine(gameDirectory, "TorpediaML", "TorpediaML.Loader.dll");
     if (!File.Exists(game))
     {
@@ -41,6 +60,36 @@ static int Fail(string message)
 {
     MessageBoxW(0, message, "TorpediaML", 0x10);
     return 1;
+}
+
+// The game's crash monitor is a child process that inherits the startup hook, so it also loads the loader DLL, and it may
+// outlive the game for a moment. A locked file is retried for up to ten seconds; Apply finishes a partly moved stage.
+static bool ApplyUpdate(string gameDirectory)
+{
+    for (int attempt = 1; ; attempt++)
+    {
+        try
+        {
+            return StagedUpdate.Apply(gameDirectory);
+        }
+        catch (Exception e) when ((e is IOException or UnauthorizedAccessException) && attempt < 20)
+        {
+            Thread.Sleep(500);
+        }
+    }
+}
+
+static void WaitForExit(int processId)
+{
+    try
+    {
+        using Process process = Process.GetProcessById(processId);
+        process.WaitForExit();
+    }
+    catch (ArgumentException)
+    {
+        // The process has already exited.
+    }
 }
 
 [DllImport("user32.dll", CharSet = CharSet.Unicode)]

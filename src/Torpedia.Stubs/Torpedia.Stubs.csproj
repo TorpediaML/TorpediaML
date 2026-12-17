@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Compile-time stand-ins for the parts of the game's assemblies the loader uses, so the loader builds where the game
+    is not installed. They are never shipped: the game's real assemblies are bound at run time. Version 0.0.0.0 keeps
+    the loader's references at or below any real version, which the runtime requires.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <AssemblyName>Torpedia</AssemblyName>
+    <AssemblyVersion>0.0.0.0</AssemblyVersion>
+    <DefaultItemExcludes>$(DefaultItemExcludes);Brutal.*/**</DefaultItemExcludes>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="Brutal.ImGui\Brutal.ImGui.Stubs.csproj" />
+    <ProjectReference Include="Brutal.Numerics\Brutal.Numerics.Stubs.csproj" />
+  </ItemGroup>
+
+</Project>
