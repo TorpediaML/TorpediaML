@@ -41,12 +41,21 @@ try
         return Fail($"{loader} was not found.\n\nCopy the TorpediaML folder into the Torpedia game folder next to TorpediaML.exe.");
     }
 
-    // Both variables are set on the game process only, so Torpedia.exe started directly stays unmodded.
-    // DOTNET_STARTUP_HOOKS makes the runtime call the loader before the game's Main. DOTNET_ReadyToRun=0 makes the
-    // runtime compile the game's methods at run time, because Harmony cannot patch the precompiled ones.
+    // The variables are set on the game process only, so Torpedia.exe started directly stays unmodded.
+    // DOTNET_STARTUP_HOOKS makes the runtime call the loader before the game's Main. Harmony cannot patch the
+    // precompiled methods of the assemblies inside the bundle, so DOTNET_ReadyToRunExcludeList makes the runtime compile
+    // those at run time while the framework keeps its precompiled code. If the bundle cannot be read,
+    // DOTNET_ReadyToRun=0 makes the runtime compile every method at run time, so the game still starts modded.
     ProcessStartInfo start = new(game, args) { WorkingDirectory = gameDirectory, UseShellExecute = false };
     start.Environment["DOTNET_STARTUP_HOOKS"] = loader;
-    start.Environment["DOTNET_ReadyToRun"] = "0";
+    try
+    {
+        start.Environment["DOTNET_ReadyToRunExcludeList"] = string.Join(';', Bundle.AssemblyNames(game));
+    }
+    catch (InvalidDataException)
+    {
+        start.Environment["DOTNET_ReadyToRun"] = "0";
+    }
     Process.Start(start)?.Dispose();
     return 0;
 }
