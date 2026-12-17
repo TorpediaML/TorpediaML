@@ -97,6 +97,9 @@ internal static class Loader
             AccessTools.Method(GameType(game, "Torpedia.ModSystem.DefFile"), "TagOf"),
             prefix: new HarmonyMethod(typeof(Loader), nameof(OnTagOf)));
         LogFile.Write("patched the game's mod boot");
+
+        // Last, so the main menu never says TorpediaML is enabled when a patch above failed.
+        VersionLabel.Show();
     }
 
     private static Type GameType(Assembly game, string name) =>

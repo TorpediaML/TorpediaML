@@ -24,7 +24,8 @@ Limited, the developer of Torpedia. Do not report problems with a modded game to
    TorpediaML\0Harmony.dll
    ```
 
-3. Start the game with `TorpediaML.exe`. Any arguments are passed on to the game.
+3. Start the game with `TorpediaML.exe`. Any arguments are passed on to the game. The main menu shows the running
+   TorpediaML version in its bottom-right corner.
 
 ### Load mods
 
