@@ -37,11 +37,28 @@ public sealed class BundleTests : IDisposable
         Assert.Throws<InvalidDataException>(() => Bundle.ExtractAssemblies(exe, Path.Combine(_folder, "refs")));
     }
 
+    [Fact]
+    public void AssemblyNames_lists_each_assembly_once()
+    {
+        string exe = WriteBundle(compressedSize: 0, withSatellites: true);
+
+        Assert.Equal(["Game", "Game.resources"], Bundle.AssemblyNames(exe));
+    }
+
+    [Fact]
+    public void AssemblyNames_lists_a_compressed_assembly()
+    {
+        string exe = WriteBundle(compressedSize: 3);
+
+        Assert.Equal(["Game"], Bundle.AssemblyNames(exe));
+    }
+
     /// <summary>
     /// Writes a file laid out like Torpedia.exe: a layout 6 bundle. It holds one assembly, whose content is "hello",
-    /// and one deps.json, whose content is "{}".
+    /// and one deps.json, whose content is "{}". With <paramref name="withSatellites"/> it also holds two satellite
+    /// assemblies that share one simple name.
     /// </summary>
-    private string WriteBundle(long compressedSize)
+    private string WriteBundle(long compressedSize, bool withSatellites = false)
     {
         using MemoryStream stream = new();
         using BinaryWriter writer = new(stream);
@@ -55,7 +72,7 @@ public sealed class BundleTests : IDisposable
         long headerAt = stream.Position;
         writer.Write(6u);
         writer.Write(0u);
-        writer.Write(2);
+        writer.Write(withSatellites ? 4 : 2);
         writer.Write("bundle-id");
         writer.Write(depsAt);
         writer.Write(2L);
@@ -64,6 +81,11 @@ public sealed class BundleTests : IDisposable
         writer.Write(0UL);
         WriteEntry(writer, assemblyAt, 5, compressedSize, 1, "sub/Game.dll");
         WriteEntry(writer, depsAt, 2, 0, 3, "Game.deps.json");
+        if (withSatellites)
+        {
+            WriteEntry(writer, assemblyAt, 5, 0, 1, "de/Game.resources.dll");
+            WriteEntry(writer, assemblyAt, 5, 0, 1, "fr/Game.resources.dll");
+        }
 
         stream.Position = 0;
         writer.Write(headerAt);

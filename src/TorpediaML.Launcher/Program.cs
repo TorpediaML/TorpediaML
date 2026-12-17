@@ -41,13 +41,21 @@ try
         return Fail($"{loader} was not found.\n\nCopy the TorpediaML folder into the Torpedia game folder next to TorpediaML.exe.");
     }
 
-    // Both variables are set on the game process only, so Torpedia.exe started directly stays unmodded.
-    // DOTNET_STARTUP_HOOKS makes the runtime call the loader before the game's Main. DOTNET_ReadyToRunExcludeList makes
-    // the runtime compile the game's own assemblies at run time, so a patch is not bypassed where precompiled code has
-    // inlined the patched method. The .NET framework keeps its precompiled code. TorpediaML.sh sets the same list.
+    // The variables are set on the game process only, so Torpedia.exe started directly stays unmodded.
+    // DOTNET_STARTUP_HOOKS makes the runtime call the loader before the game's Main. Harmony cannot patch the
+    // precompiled methods of the assemblies inside the bundle, so DOTNET_ReadyToRunExcludeList makes the runtime compile
+    // those at run time while the framework keeps its precompiled code. If the bundle cannot be read,
+    // DOTNET_ReadyToRun=0 makes the runtime compile every method at run time, so the game still starts modded.
     ProcessStartInfo start = new(game, args) { WorkingDirectory = gameDirectory, UseShellExecute = false };
     start.Environment["DOTNET_STARTUP_HOOKS"] = loader;
-    start.Environment["DOTNET_ReadyToRunExcludeList"] = "Brutal.Box2D;Brutal.Buffers;Brutal.Collections;Brutal.Core;Brutal.Glfw;Brutal.Gli;Brutal.ImGui.Abstractions;Brutal.ImGui.Backends;Brutal.ImGui;Brutal.ImGui.Extensions;Brutal.ImPlot;Brutal.Interop;Brutal.Ktx;Brutal.Localization;Brutal.Logging;Brutal.Maths;Brutal.Memory;Brutal.Miniaudio;Brutal.Monitor.Common;Brutal.Monitor.Host;Brutal.Numerics;Brutal.OpenGl;Brutal.ShaderC;Brutal.Stb;Brutal.Strings;Brutal.Texture.Abstractions;Brutal.Texture;Brutal.Vulkan.Abstractions;Brutal.Vulkan;Torpedia;Torpedia.Profiling";
+    try
+    {
+        start.Environment["DOTNET_ReadyToRunExcludeList"] = string.Join(';', Bundle.AssemblyNames(game));
+    }
+    catch (InvalidDataException)
+    {
+        start.Environment["DOTNET_ReadyToRun"] = "0";
+    }
     Process.Start(start)?.Dispose();
     return 0;
 }

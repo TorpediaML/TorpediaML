@@ -274,6 +274,7 @@ internal static partial class Updater
         // The launcher is a .NET program too: with the startup hook inherited it would load, and lock, the loader DLL it
         // is about to replace.
         start.Environment.Remove("DOTNET_STARTUP_HOOKS");
+        start.Environment.Remove("DOTNET_ReadyToRun");
         start.Environment.Remove("DOTNET_ReadyToRunExcludeList");
         Process.Start(start)?.Dispose();
         LogFile.Write("restarting the game to apply the update");
