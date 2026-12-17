@@ -9,6 +9,28 @@
     <GenerateDependencyFile>false</GenerateDependencyFile>
   </PropertyGroup>
 
+  <!--
+    The update popup derives from a game type, so the loader compiles against the game's assemblies in refs\ when they
+    have been extracted there, and against src\Torpedia.Stubs otherwise, as on the build server. -p:UseStubs=true forces
+    the stubs. Neither is copied to the output: the game supplies its own at run time.
+  -->
+  <PropertyGroup>
+    <GameRefs>$(MSBuildThisFileDirectory)..\..\refs\</GameRefs>
+    <UseStubs Condition="'$(UseStubs)' == '' and !Exists('$(GameRefs)Torpedia.dll')">true</UseStubs>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(UseStubs)' == 'true'">
+    <ProjectReference Include="..\Torpedia.Stubs\Torpedia.Stubs.csproj" Private="false" PrivateAssets="all" />
+    <ProjectReference Include="..\Torpedia.Stubs\Brutal.ImGui\Brutal.ImGui.Stubs.csproj" Private="false" PrivateAssets="all" />
+    <ProjectReference Include="..\Torpedia.Stubs\Brutal.Numerics\Brutal.Numerics.Stubs.csproj" Private="false" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(UseStubs)' != 'true'">
+    <Reference Include="Torpedia" HintPath="$(GameRefs)Torpedia.dll" Private="false" />
+    <Reference Include="Brutal.ImGui" HintPath="$(GameRefs)Brutal.ImGui.dll" Private="false" />
+    <Reference Include="Brutal.Numerics" HintPath="$(GameRefs)Brutal.Numerics.dll" Private="false" />
+  </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="Lib.Harmony" Version="2.4.3" />
     <InternalsVisibleTo Include="TorpediaML.Tests" />

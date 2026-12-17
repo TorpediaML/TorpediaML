@@ -24,7 +24,8 @@ Limited, the developer of Torpedia. Do not report problems with a modded game to
    TorpediaML\0Harmony.dll
    ```
 
-3. Start the game with `TorpediaML.exe`. Any arguments are passed on to the game.
+3. Start the game with `TorpediaML.exe`. Any arguments are passed on to the game. The main menu shows the running
+   TorpediaML version in its bottom-right corner.
 
 ### Load mods
 
@@ -34,6 +35,16 @@ Limited, the developer of Torpedia. Do not report problems with a modded game to
 
 Code mods install like any other mod: put the mod folder in the game's Mods folder,
 `Documents\My Games\Torpedia\Mods`, and enable it in the game's mod list. A code mod needs TorpediaML. Without it the game disables the mod for that session and says why.
+
+### Updates
+
+When a newer TorpediaML is released, a popup in the game offers it shortly after the game starts. Update downloads
+it while you wait, then Restart now closes the game and starts it again with the new version. Later on that last
+step applies the update the next time you start `TorpediaML.exe`. Skip this version stops the popup until a newer
+release comes out.
+
+The check asks GitHub for the latest release and sends nothing about you or your game. To turn it off, create an
+empty file named `no-update` in the `TorpediaML` folder.
 
 ### Uninstall
 
@@ -67,6 +78,11 @@ dotnet build
 dotnet test
 ./scripts/release.ps1
 ```
+
+The update popup derives from a game type. The loader compiles against `refs/Torpedia.dll` when the game's assemblies
+have been extracted there (`TorpediaML.exe --extract-refs refs`), and otherwise against `src/Torpedia.Stubs`, which
+declares only what the loader uses and is never shipped. Release builds use the stubs. To use them with `refs`
+present, add `-p:UseStubs=true`.
 
 `scripts/release.ps1` writes `dist/TorpediaML-<version>.zip`, the same zip a release carries. The version is set once,
 in `Directory.Build.props`.
