@@ -1,10 +1,13 @@
 namespace TorpediaML;
 
 /// <summary>
-/// TorpediaML.log in the game's log folder. Writing never throws; a line that cannot be written is dropped.
+/// TorpediaML.log in the game's log folder. Each line is the time, the level, the source in brackets and the message,
+/// laid out like the game's own log. Writing never throws; a line that cannot be written is dropped.
 /// </summary>
 internal static class LogFile
 {
+    private const string _loaderTag = "TorpediaML";
+
     private static readonly string _directory = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.Personal), "My Games", "Torpedia", "Logs");
 
@@ -29,13 +32,24 @@ internal static class LogFile
         catch (UnauthorizedAccessException)
         {
         }
-        Append(firstLine, truncate: true);
+        Append(" INFO", _loaderTag, firstLine, truncate: true);
     }
 
-    public static void Write(string message) => Append($"{DateTime.Now:HH:mm:ss.fff} {message}", truncate: false);
+    /// <summary>
+    /// Writes an Info line. In all three writers <paramref name="tag"/> names the source: the loader, or a mod's id.
+    /// </summary>
+    public static void Write(string message, string tag = _loaderTag) => Append(" INFO", tag, message);
 
-    private static void Append(string line, bool truncate)
+    public static void Warn(string message, string tag = _loaderTag) => Append(" WARN", tag, message);
+
+    public static void Error(string message, string tag = _loaderTag) => Append("ERROR", tag, message);
+
+    internal static string Format(DateTime time, string level, string tag, string message) =>
+        $"{time:HH:mm:ss.fff} {level} [{tag}] {message}";
+
+    private static void Append(string level, string tag, string message, bool truncate = false)
     {
+        string line = Format(DateTime.Now, level, tag, message) + Environment.NewLine;
         lock (_lock)
         {
             try
@@ -43,11 +57,11 @@ internal static class LogFile
                 Directory.CreateDirectory(_directory);
                 if (truncate)
                 {
-                    File.WriteAllText(_path, line + Environment.NewLine);
+                    File.WriteAllText(_path, line);
                 }
                 else
                 {
-                    File.AppendAllText(_path, line + Environment.NewLine);
+                    File.AppendAllText(_path, line);
                 }
             }
             catch (IOException)

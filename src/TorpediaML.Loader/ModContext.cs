@@ -30,9 +30,19 @@ public sealed class ModContext
     public Harmony Harmony { get; }
 
     /// <summary>
-    /// Writes a line to TorpediaML.log, prefixed with the mod id.
+    /// Writes an Info line to TorpediaML.log, tagged with the mod id.
     /// </summary>
-    public void Log(string message) => LogFile.Write($"[{ModId}] {message}");
+    public void Log(string message) => LogFile.Write(message, ModId);
+
+    /// <summary>
+    /// Writes a Warn line to TorpediaML.log, tagged with the mod id.
+    /// </summary>
+    public void LogWarning(string message) => LogFile.Warn(message, ModId);
+
+    /// <summary>
+    /// Writes an Error line to TorpediaML.log, tagged with the mod id.
+    /// </summary>
+    public void LogError(string message) => LogFile.Error(message, ModId);
 
     /// <summary>
     /// Lets XML defs use <paramref name="tag"/> to create <paramref name="defType"/>. The type must derive from a def type

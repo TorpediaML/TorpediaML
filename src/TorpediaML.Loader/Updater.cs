@@ -58,7 +58,7 @@ internal static partial class Updater
         }
         catch (Exception e)
         {
-            LogFile.Write("the update popup is unavailable, a message box is used instead: " + e.Message);
+            LogFile.Warn("the update popup is unavailable, a message box is used instead: " + e.Message);
             popup = false;
         }
         Task.Run(() => Check(popup));
@@ -258,7 +258,7 @@ internal static partial class Updater
         }
         catch (Exception e)
         {
-            LogFile.Write($"could not open {url}: {e.Message}");
+            LogFile.Warn($"could not open {url}: {e.Message}");
         }
     }
 
@@ -286,7 +286,7 @@ internal static partial class Updater
         }
         catch (Exception e)
         {
-            LogFile.Write("update check failed: " + e.Message);
+            LogFile.Warn("update check failed: " + e.Message);
         }
     }
 
@@ -300,7 +300,7 @@ internal static partial class Updater
         }
         catch (Exception e)
         {
-            LogFile.Write("GitHub API did not answer, reading the latest release page instead: " + e.Message);
+            LogFile.Warn("GitHub API did not answer, reading the latest release page instead: " + e.Message);
             return null;
         }
     }
@@ -344,7 +344,7 @@ internal static partial class Updater
         }
         catch (Exception e)
         {
-            LogFile.Write("the update popup could not be opened, a message box is used instead: " + e);
+            LogFile.Warn("the update popup could not be opened, a message box is used instead: " + e);
             ShowMessageBox(release);
         }
     }

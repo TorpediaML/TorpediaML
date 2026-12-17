@@ -168,7 +168,7 @@ internal sealed class UpdatePopup : Popup
 
     private void Fail(Exception e)
     {
-        LogFile.Write("update failed: " + e);
+        LogFile.Error("update failed: " + e);
         _failure = "The update failed: " + e.Message.ReplaceLineEndings(" ");
         _state = State.Failed;
     }

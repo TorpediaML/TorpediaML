@@ -26,7 +26,7 @@ internal static class VersionLabel
         }
         catch (Exception e)
         {
-            LogFile.Write("the main menu does not show the TorpediaML version: " + e.Message);
+            LogFile.Warn("the main menu does not show the TorpediaML version: " + e.Message);
         }
     }
 
@@ -48,7 +48,7 @@ internal static class VersionLabel
         catch (Exception e)
         {
             _versionText = null;
-            LogFile.Write("the main menu does not show the TorpediaML version: " + e.Message);
+            LogFile.Warn("the main menu does not show the TorpediaML version: " + e.Message);
         }
     }
 }
