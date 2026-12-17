@@ -263,12 +263,12 @@ internal static partial class Updater
         MethodInfo requestExit = AccessTools.Method(game, "RequestExit", [typeof(int)])
             ?? throw new MissingMethodException("Torpedia.App.Game.RequestExit was not found.");
 
-        string gameDirectory = Path.GetDirectoryName(_folder)!;
+        string installDirectory = Path.GetDirectoryName(_folder)!;
         ProcessStartInfo start = new(
-            Path.Combine(gameDirectory, OperatingSystem.IsWindows() ? "TorpediaML.exe" : "TorpediaML.sh"),
+            Path.Combine(installDirectory, OperatingSystem.IsWindows() ? "TorpediaML.exe" : "TorpediaML.sh"),
             ["--after-exit", Environment.ProcessId.ToString(), .. Environment.GetCommandLineArgs()[1..]])
         {
-            WorkingDirectory = gameDirectory,
+            WorkingDirectory = installDirectory,
             UseShellExecute = false,
         };
         // The launcher is a .NET program too: with the startup hook inherited it would load, and lock, the loader DLL it
