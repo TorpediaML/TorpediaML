@@ -1,5 +1,5 @@
-# Builds dist/TorpediaML-<version>.zip, which unzips into any folder, and on Linux also
-# dist/TorpediaML-<version>-linux.tar.gz.
+# Builds dist/TorpediaML-<version>.zip, and on Linux also dist/TorpediaML-<version>-linux.tar.gz. Each holds one
+# top-level TorpediaML folder, which unzips into the folder that holds the Torpedia game folder.
 # The version defaults to the one in Directory.Build.props.
 param([string]$Version)
 
@@ -13,14 +13,15 @@ if (-not $Version) {
 }
 $stage = Join-Path $root 'dist/package'
 $zip = Join-Path $root "dist/TorpediaML-$Version.zip"
+$install = Join-Path $stage 'TorpediaML'
 Remove-Item $stage, $zip -Recurse -Force -ErrorAction Ignore
 
-dotnet publish src/TorpediaML.Launcher -c Release -o $stage "-p:Version=$Version"
-dotnet publish src/TorpediaML.Loader -c Release -o "$stage/TorpediaML" "-p:Version=$Version"
-Copy-Item LICENSE, THIRD-PARTY-NOTICES.txt "$stage/TorpediaML"
+dotnet publish src/TorpediaML.Launcher -c Release -o $install "-p:Version=$Version"
+dotnet publish src/TorpediaML.Loader -c Release -o "$install/TorpediaML" "-p:Version=$Version"
+Copy-Item LICENSE, THIRD-PARTY-NOTICES.txt "$install/TorpediaML"
 
-$expected = 'TorpediaML.exe', 'TorpediaML/0Harmony.dll', 'TorpediaML/LICENSE',
-    'TorpediaML/THIRD-PARTY-NOTICES.txt', 'TorpediaML/TorpediaML.Loader.dll'
+$expected = 'TorpediaML/TorpediaML.exe', 'TorpediaML/TorpediaML/0Harmony.dll', 'TorpediaML/TorpediaML/LICENSE',
+    'TorpediaML/TorpediaML/THIRD-PARTY-NOTICES.txt', 'TorpediaML/TorpediaML/TorpediaML.Loader.dll'
 $actual = Get-ChildItem $stage -Recurse -File |
     ForEach-Object { [IO.Path]::GetRelativePath($stage, $_.FullName).Replace('\', '/') }
 if (Compare-Object $expected $actual) {
@@ -36,10 +37,11 @@ if ($IsLinux) {
     $linux = Join-Path $root 'dist/linux'
     $tar = Join-Path $root "dist/TorpediaML-$Version-linux.tar.gz"
     Remove-Item $linux, $tar -Recurse -Force -ErrorAction Ignore
-    New-Item -ItemType Directory $linux | Out-Null
-    Copy-Item "$stage/TorpediaML" $linux -Recurse
-    Copy-Item src/linux/TorpediaML.sh $linux
-    cc -shared -fPIC -O2 -o "$linux/TorpediaML/libclrjit.so" src/linux/clrjit_shim.c
+    $linuxInstall = Join-Path $linux 'TorpediaML'
+    New-Item -ItemType Directory $linuxInstall | Out-Null
+    Copy-Item "$install/TorpediaML" $linuxInstall -Recurse
+    Copy-Item src/linux/TorpediaML.sh $linuxInstall
+    cc -shared -fPIC -O2 -o "$linuxInstall/TorpediaML/libclrjit.so" src/linux/clrjit_shim.c
     tar -czf $tar -C $linux .
     Write-Host "Wrote $tar"
 }

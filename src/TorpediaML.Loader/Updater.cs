@@ -135,8 +135,8 @@ internal static partial class Updater
     }
 
     /// <summary>
-    /// Extracts TorpediaML.exe and the entries under TorpediaML/ from a release zip into <paramref name="stage"/>, and
-    /// nothing else.
+    /// Extracts TorpediaML/TorpediaML.exe and the entries under TorpediaML/TorpediaML/ from a release zip into
+    /// <paramref name="stage"/>, without the top-level TorpediaML folder, and nothing else.
     /// </summary>
     /// <exception cref="InvalidDataException">An entry points outside <paramref name="stage"/>, or the zip lacks the launcher or the loader.</exception>
     internal static void ExtractRelease(ZipArchive archive, string stage) => ExtractRelease(
@@ -145,8 +145,8 @@ internal static partial class Updater
         "TorpediaML.exe");
 
     /// <summary>
-    /// Extracts TorpediaML.sh and the files under TorpediaML/ from a Linux release .tar.gz into <paramref name="stage"/>,
-    /// keeping their permissions, and nothing else.
+    /// Extracts TorpediaML/TorpediaML.sh and the files under TorpediaML/TorpediaML/ from a Linux release .tar.gz into
+    /// <paramref name="stage"/>, without the top-level TorpediaML folder, keeping their permissions, and nothing else.
     /// </summary>
     internal static void ExtractLinuxRelease(Stream gzip, string stage)
     {
@@ -176,6 +176,12 @@ internal static partial class Updater
             // Zips written by Windows PowerShell separate folders with a backslash, tar starts names with ./.
             string name = entry.Replace('\\', '/');
             name = name.StartsWith("./", StringComparison.Ordinal) ? name[2..] : name;
+            // A release holds everything under one top-level TorpediaML folder, which mirrors the install folder.
+            if (!name.StartsWith("TorpediaML/", StringComparison.Ordinal))
+            {
+                continue;
+            }
+            name = name["TorpediaML/".Length..];
             if (name.EndsWith('/') || (name != launcherName && !name.StartsWith("TorpediaML/", StringComparison.Ordinal)))
             {
                 continue;
