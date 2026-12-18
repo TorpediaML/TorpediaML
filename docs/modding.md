@@ -146,8 +146,9 @@ any XML def, so a tag registered in `OnLoad` is known by the time your XML is re
    ```
 
 The log also records TorpediaML's check for a newer release. When there is one, a popup offers it in the game. If
-you start the game from a script that must not stop at a popup, create an empty file named `no-update` in the inner
-`TorpediaML` folder, next to `TorpediaML.Loader.dll`.
+you start the game from a script that must not stop at a popup, open Settings > TorpediaML in the game and turn off
+"Check for TorpediaML updates", then press Apply. It takes effect at the next start. An empty `no-update` file in the inner
+`TorpediaML` folder, which older versions read, turns the check off at the next start and is then removed.
 
 If `OnLoad` throws, the log has the exception with file names and line numbers, the mod is skipped and the
 other mods still load.
@@ -168,10 +169,26 @@ public sealed class ModContext
     public string ModId { get; }                              // id from mod.toml
     public string ModDirectory { get; }                       // the folder holding mod.toml
     public Harmony Harmony { get; }                           // Harmony instance, id = mod id
+    public ModSettings Settings { get; }                      // this mod's settings
+    public string DataDirectory { get; }                      // folder for this mod's own files
     public void Log(string message);                          // INFO line in TorpediaML.log
     public void LogWarning(string message);                   // WARN line
     public void LogError(string message);                     // ERROR line
     public void RegisterDefTag(string tag, Type defType);     // new XML tag
+}
+
+public sealed class ModSettings
+{
+    public ModSetting<bool> Toggle(string key, string label, bool defaultValue);
+    public ModSetting<int> Slider(string key, string label, int defaultValue, int min, int max);
+    public ModSetting<float> Slider(string key, string label, float defaultValue, float min, float max);
+    public ModSetting<string> Choice(string key, string label, string defaultValue, params string[] options);
+}
+
+public sealed class ModSetting<T>
+{
+    public T Value { get; set; }                              // stored at once when set
+    public event Action<T>? Changed;                          // runs when the value changes or a player applies a change
 }
 ```
 
@@ -183,7 +200,6 @@ lines, so a player has one file to send:
 
 ```
 20:11:32.105  WARN [mymod] no bait in the trap, using the default
-20:11:40.870 ERROR [mymod] could not read ...\Mods\MyMod\settings.toml
 ```
 
 The context is only handed to `OnLoad`. Keep it in a field to log later, for example from a Harmony patch:
@@ -205,6 +221,52 @@ frame.
 
 These lines go to `TorpediaML.log` only, not to the game's own log. The game's log and crash log carry one line
 from TorpediaML naming the enabled code mods; see "Reporting a crash" in the README.
+
+### Settings
+
+Declare your settings in `OnLoad` through `context.Settings`. TorpediaML stores their values, and players change
+them in the game under Settings > Mod settings, from the main menu or in a running game, where they pick your mod
+by its name from the drop-down:
+
+```csharp
+public void OnLoad(ModContext context)
+{
+    ModSetting<int> range = context.Settings.Slider("range", "Ping range", defaultValue: 400, min: 100, max: 1000);
+    ModSetting<bool> sound = context.Settings.Toggle("sound", "Play the ping", defaultValue: true);
+    ModSetting<string> colour = context.Settings.Choice("colour", "Ping colour", "Green", "Green", "Amber", "White");
+
+    context.Log($"ping range is {range.Value}");
+    range.Changed += value => context.Log($"ping range is now {value}");
+}
+```
+
+- The key names the value in the settings file. Keep it the same across versions of your mod, or players lose
+  what they set.
+- The label is what players see. The float slider shows two decimals.
+- `Value` gives the stored value, or the default when there is none. A value that is of the wrong kind, outside
+  the limits or not in the list, for example after a hand edit or when you narrowed the limits, gives the default
+  and a WARN line in the log.
+- Players can change a setting while the game runs. Read `Value` each time you need it, or handle `Changed`,
+  which runs with the new value. A handler that throws is logged, not passed on.
+- A player's edits take effect when they press Apply in the Settings window, not while they edit: then `Value`
+  changes, `Changed` runs and the file is written. Default sets the shown mod's settings back to the defaults you
+  declared, for the player to apply, and Discard puts back what is saved. Closing the window with changes not
+  applied asks first, as it does for the game's own settings.
+- Setting `Value` from your code stores it at once and runs `Changed` when it differs.
+- Declaring a key twice, an empty key or label, `min` not below `max`, or a default outside the limits or the list
+  throws, so a mistake shows when you first run the mod.
+
+The values are kept in `Config\TorpediaML\Mods\<mod id>.json`, in the folder that holds the game's `Mods` folder.
+They outlive an update, a removal or a reinstall of your mod.
+
+### Data folder
+
+For files that are not settings, such as saved layouts or lists, use `context.DataDirectory`. It is
+`Config\TorpediaML\Data\<mod id>`, created when you first read the property, and you can write any files there.
+
+Do not write into your mod's own folder. An update of the mod replaces that folder, so the files are lost, and the
+game stores a hash of each mod folder in a save, so a changed file makes it report the mod as changed whenever a
+save is loaded.
 
 ### New XML tags
 

@@ -7,11 +7,12 @@ namespace TorpediaML;
 /// </summary>
 public sealed class ModContext
 {
-    internal ModContext(string modId, string modDirectory)
+    internal ModContext(string modId, string name, string modDirectory)
     {
         ModId = modId;
         ModDirectory = modDirectory;
         Harmony = new Harmony(modId);
+        Settings = SettingsManager.For(modId, name);
     }
 
     /// <summary>
@@ -28,6 +29,17 @@ public sealed class ModContext
     /// A Harmony instance whose id is the mod id.
     /// </summary>
     public Harmony Harmony { get; }
+
+    /// <summary>
+    /// This mod's settings, which players change in the game's Settings window under Mod settings.
+    /// </summary>
+    public ModSettings Settings { get; }
+
+    /// <summary>
+    /// A folder for this mod's own files, outside the mod folder, so they outlive an update or a reinstall of the mod.
+    /// Created when read.
+    /// </summary>
+    public string DataDirectory => Directory.CreateDirectory(SettingsManager.DataDirectory(ModId)).FullName;
 
     /// <summary>
     /// Writes an Info line to TorpediaML.log, tagged with the mod id.
