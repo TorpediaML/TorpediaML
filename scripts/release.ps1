@@ -38,8 +38,8 @@ if ($IsLinux) {
     Remove-Item $linux, $tar -Recurse -Force -ErrorAction Ignore
     New-Item -ItemType Directory $linux | Out-Null
     Copy-Item "$stage/TorpediaML" $linux -Recurse
-    Copy-Item src/TorpediaML.Linux/TorpediaML.sh $linux
-    cc -shared -fPIC -O2 -o "$linux/TorpediaML/libclrjit.so" src/TorpediaML.Linux/clrjit_shim.c
+    Copy-Item src/linux/TorpediaML.sh $linux
+    cc -shared -fPIC -O2 -o "$linux/TorpediaML/libclrjit.so" src/linux/clrjit_shim.c
     tar -czf $tar -C $linux .
     Write-Host "Wrote $tar"
 }
