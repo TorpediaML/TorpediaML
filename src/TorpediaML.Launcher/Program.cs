@@ -2,10 +2,12 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using TorpediaML.Launcher;
 
-string gameDirectory = AppContext.BaseDirectory;
-string game = Path.Combine(gameDirectory, "Torpedia.exe");
+string installDirectory = AppContext.BaseDirectory;
 try
 {
+    string gameDirectory = GameLocator.Find(installDirectory);
+    string game = Path.Combine(gameDirectory, "Torpedia.exe");
+
     if (args is ["--extract-refs", string folder])
     {
         Bundle.ExtractAssemblies(game, Path.GetFullPath(folder));
@@ -19,26 +21,26 @@ try
         WaitForExit(int.Parse(processId));
         args = rest;
     }
-    if (ApplyUpdate(gameDirectory))
+    if (ApplyUpdate(installDirectory))
     {
         // The new TorpediaML.exe finishes the start, and deletes this one once it has exited.
-        ProcessStartInfo next = new(Path.Combine(gameDirectory, "TorpediaML.exe"), ["--after-exit", Environment.ProcessId.ToString(), .. args])
+        ProcessStartInfo next = new(Path.Combine(installDirectory, "TorpediaML.exe"), ["--after-exit", Environment.ProcessId.ToString(), .. args])
         {
-            WorkingDirectory = gameDirectory,
+            WorkingDirectory = installDirectory,
             UseShellExecute = false,
         };
         Process.Start(next)?.Dispose();
         return 0;
     }
 
-    string loader = Path.Combine(gameDirectory, "TorpediaML", "TorpediaML.Loader.dll");
+    string loader = Path.Combine(installDirectory, "TorpediaML", "TorpediaML.Loader.dll");
     if (!File.Exists(game))
     {
-        return Fail($"Torpedia.exe was not found in {gameDirectory}\n\nPut TorpediaML.exe and the TorpediaML folder in the Torpedia game folder.");
+        return Fail($"Torpedia.exe was not found in {gameDirectory}\n\nPut the folder that holds TorpediaML.exe next to the Torpedia game folder.");
     }
     if (!File.Exists(loader))
     {
-        return Fail($"{loader} was not found.\n\nCopy the TorpediaML folder into the Torpedia game folder next to TorpediaML.exe.");
+        return Fail($"{loader} was not found.\n\nKeep the TorpediaML folder next to TorpediaML.exe.");
     }
 
     // The variables are set on the game process only, so Torpedia.exe started directly stays unmodded.
@@ -73,13 +75,13 @@ static int Fail(string message)
 
 // The game's crash monitor is a child process that inherits the startup hook, so it also loads the loader DLL, and it may
 // outlive the game for a moment. A locked file is retried for up to ten seconds; Apply finishes a partly moved stage.
-static bool ApplyUpdate(string gameDirectory)
+static bool ApplyUpdate(string installDirectory)
 {
     for (int attempt = 1; ; attempt++)
     {
         try
         {
-            return StagedUpdate.Apply(gameDirectory);
+            return StagedUpdate.Apply(installDirectory);
         }
         catch (Exception e) when ((e is IOException or UnauthorizedAccessException) && attempt < 20)
         {

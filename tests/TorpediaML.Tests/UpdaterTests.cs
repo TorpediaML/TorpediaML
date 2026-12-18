@@ -123,20 +123,22 @@ public sealed class UpdaterTests : IDisposable
     public void ExtractRelease_extracts_only_the_launcher_and_the_TorpediaML_folder()
     {
         string stage = Path.Combine(_folder, "update");
-        using ZipArchive zip = Zip("TorpediaML.exe", "TorpediaML/TorpediaML.Loader.dll", "TorpediaML\\0Harmony.dll", "TorpediaML/", "README.md", "Torpedia.exe");
+        using ZipArchive zip = Zip(
+            "TorpediaML/", "TorpediaML/TorpediaML.exe", "TorpediaML/TorpediaML/TorpediaML.Loader.dll", "TorpediaML\\TorpediaML\\0Harmony.dll",
+            "TorpediaML/TorpediaML/", "TorpediaML/README.md", "TorpediaML.exe", "README.md", "Torpedia.exe");
 
         Updater.ExtractRelease(zip, stage);
 
         Assert.Equal(
             ["TorpediaML.exe", Path.Combine("TorpediaML", "0Harmony.dll"), Path.Combine("TorpediaML", "TorpediaML.Loader.dll")],
             Directory.GetFiles(stage, "*", SearchOption.AllDirectories).Select(file => Path.GetRelativePath(stage, file)).Order());
-        Assert.Equal("TorpediaML.exe", File.ReadAllText(Path.Combine(stage, "TorpediaML.exe")));
+        Assert.Equal("TorpediaML/TorpediaML.exe", File.ReadAllText(Path.Combine(stage, "TorpediaML.exe")));
     }
 
     [Fact]
     public void ExtractRelease_rejects_an_entry_outside_the_stage()
     {
-        using ZipArchive zip = Zip("TorpediaML.exe", "TorpediaML/TorpediaML.Loader.dll", "TorpediaML/../../evil.dll");
+        using ZipArchive zip = Zip("TorpediaML/TorpediaML.exe", "TorpediaML/TorpediaML/TorpediaML.Loader.dll", "TorpediaML/TorpediaML/../../evil.dll");
 
         Assert.Throws<InvalidDataException>(() => Updater.ExtractRelease(zip, Path.Combine(_folder, "update")));
         Assert.False(File.Exists(Path.Combine(_folder, "evil.dll")));
@@ -145,7 +147,15 @@ public sealed class UpdaterTests : IDisposable
     [Fact]
     public void ExtractRelease_rejects_a_zip_without_the_loader()
     {
-        using ZipArchive zip = Zip("TorpediaML.exe", "TorpediaML/0Harmony.dll");
+        using ZipArchive zip = Zip("TorpediaML/TorpediaML.exe", "TorpediaML/TorpediaML/0Harmony.dll");
+
+        Assert.Throws<InvalidDataException>(() => Updater.ExtractRelease(zip, Path.Combine(_folder, "update")));
+    }
+
+    [Fact]
+    public void ExtractRelease_rejects_a_zip_without_the_top_level_folder()
+    {
+        using ZipArchive zip = Zip("TorpediaML.exe", "TorpediaML/TorpediaML.Loader.dll");
 
         Assert.Throws<InvalidDataException>(() => Updater.ExtractRelease(zip, Path.Combine(_folder, "update")));
     }
@@ -159,7 +169,8 @@ public sealed class UpdaterTests : IDisposable
         using (TarWriter writer = new(compress))
         {
             writer.WriteEntry(new PaxTarEntry(TarEntryType.Directory, "./TorpediaML/"));
-            foreach (string name in new[] { "./TorpediaML.sh", "./TorpediaML/TorpediaML.Loader.dll", "./torpedia" })
+            writer.WriteEntry(new PaxTarEntry(TarEntryType.Directory, "./TorpediaML/TorpediaML/"));
+            foreach (string name in new[] { "./TorpediaML/TorpediaML.sh", "./TorpediaML/TorpediaML/TorpediaML.Loader.dll", "./torpedia" })
             {
                 writer.WriteEntry(new PaxTarEntry(TarEntryType.RegularFile, name)
                 {
