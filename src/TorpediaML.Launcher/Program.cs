@@ -5,12 +5,7 @@ using TorpediaML.Launcher;
 string installDirectory = AppContext.BaseDirectory;
 try
 {
-    // TorpediaML.exe and its TorpediaML folder can live anywhere. The game is in the folder named in
-    // TorpediaML\game-path, else next to TorpediaML.exe, else in the default install folder.
-    string gamePathFile = Path.Combine(installDirectory, "TorpediaML", "game-path");
-    string gameDirectory = File.Exists(gamePathFile) ? File.ReadAllText(gamePathFile).Trim()
-        : File.Exists(Path.Combine(installDirectory, "Torpedia.exe")) ? installDirectory
-        : @"C:\Ahwoo\Games\Torpedia";
+    string gameDirectory = GameLocator.Find(installDirectory);
     string game = Path.Combine(gameDirectory, "Torpedia.exe");
 
     if (args is ["--extract-refs", string folder])
@@ -41,7 +36,7 @@ try
     string loader = Path.Combine(installDirectory, "TorpediaML", "TorpediaML.Loader.dll");
     if (!File.Exists(game))
     {
-        return Fail($"Torpedia.exe was not found in {gameDirectory}\n\nWrite the Torpedia game folder into {gamePathFile}.");
+        return Fail($"Torpedia.exe was not found in {gameDirectory}\n\nPut the folder that holds TorpediaML.exe next to the Torpedia game folder.");
     }
     if (!File.Exists(loader))
     {

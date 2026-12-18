@@ -146,8 +146,8 @@ any XML def, so a tag registered in `OnLoad` is known by the time your XML is re
    ```
 
 The log also records TorpediaML's check for a newer release. When there is one, a popup offers it in the game. If
-you start the game from a script that must not stop at a popup, create an empty file named `no-update` in the game's
-`TorpediaML` folder.
+you start the game from a script that must not stop at a popup, create an empty file named `no-update` in the inner
+`TorpediaML` folder, next to `TorpediaML.Loader.dll`.
 
 If `OnLoad` throws, the log has the exception with file names and line numbers, the mod is skipped and the
 other mods still load.

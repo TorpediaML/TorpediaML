@@ -19,19 +19,14 @@ elif [ -d "$stage" ]; then
     rm -rf "$stage"
 fi
 
-# This script and its TorpediaML folder can live anywhere. The game is in the folder named in TorpediaML/game-path,
-# else next to this script, else in the default install folder.
-if [ -f "$dir/TorpediaML/game-path" ]; then
-    # Trimmed like TorpediaML.exe does, which also drops a Windows line ending. A leading ~ is the home folder.
-    game=$(sed 's/^[[:space:]]*//;s/[[:space:]]*$//' "$dir/TorpediaML/game-path")
-    case $game in "~"/*) game=$HOME/${game#"~/"} ;; esac
-elif [ -f "$dir/torpedia" ]; then
+# The game is next to this script, else in the Torpedia folder beside this script's folder.
+if [ -f "$dir/torpedia" ]; then
     game=$dir
 else
-    game=$HOME/Games/Ahwoo/Torpedia
+    game=$dir/../Torpedia
 fi
 if [ ! -f "$game/torpedia" ]; then
-    echo "TorpediaML: torpedia was not found in $game. Write the Torpedia game folder into $dir/TorpediaML/game-path." >&2
+    echo "TorpediaML: torpedia was not found in $game. Put the folder that holds TorpediaML.sh next to the Torpedia game folder." >&2
     exit 1
 fi
 

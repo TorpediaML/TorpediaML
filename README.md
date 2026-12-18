@@ -13,27 +13,33 @@ Limited, the developer of Torpedia. Do not report problems with a modded game to
 
 ### Install
 
-1. Download `TorpediaML-<version>.zip` from the [Releases page](https://github.com/TorpediaML/TorpediaML/releases) and unzip it into a folder of your
-   choice, such as `Documents\TorpediaML`. Outside the game folder it is not touched by game updates. The folder
-   then holds:
+1. Open the folder that holds the Torpedia game folder, usually `C:\Ahwoo\Games`, and create a folder named
+   `TorpediaML` there, next to `Torpedia`.
+2. Download `TorpediaML-<version>.zip` from the [Releases page](https://github.com/TorpediaML/TorpediaML/releases) and unzip it into that new folder, so
+   that you have:
 
    ```
-   TorpediaML.exe
-   TorpediaML\TorpediaML.Loader.dll
-   TorpediaML\0Harmony.dll
+   Ahwoo\Games\
+     Torpedia\
+       Torpedia.exe
+     TorpediaML\
+       TorpediaML.exe
+       TorpediaML\TorpediaML.Loader.dll
+       TorpediaML\0Harmony.dll
    ```
 
-2. TorpediaML looks for the game in `C:\Ahwoo\Games\Torpedia`, or next to `TorpediaML.exe`. If the game is
-   elsewhere, write its folder into a text file named `game-path` in the `TorpediaML` folder.
 3. Start the game with `TorpediaML.exe`. Any arguments are passed on to the game. The main menu shows the running
-   TorpediaML version in its bottom-right corner.
+   TorpediaML version in its bottom-right corner. If the `Torpedia` folder is not next to the `TorpediaML` folder,
+   a message says where TorpediaML looked.
 
-On Linux, unpack `TorpediaML-<version>-linux.tar.gz` instead into a folder of your choice, such as
-`~/TorpediaML`, and start the game with `./TorpediaML.sh`. The folder then holds `TorpediaML.sh` and the
-`TorpediaML` folder, which also contains `libclrjit.so`. TorpediaML looks for the game in `~/Games/Ahwoo/Torpedia`,
-or next to `TorpediaML.sh`. If the game is elsewhere, write its folder into `TorpediaML/game-path`, for example
-with `echo ~/path/to/Torpedia > TorpediaML/game-path`. Errors are printed to the terminal. Mods go in
-`~/Documents/My Games/Torpedia/Mods`.
+Do not put TorpediaML inside the `Torpedia` folder. A game update deletes every file there that the game does not
+ship, including TorpediaML. An older install inside the game folder still starts, but move it out before the next
+game update.
+
+On Linux, create the `TorpediaML` folder next to the game folder, for example `~/Games/Ahwoo/TorpediaML` beside
+`~/Games/Ahwoo/Torpedia`, unpack `TorpediaML-<version>-linux.tar.gz` into it, and start the game with
+`./TorpediaML.sh`. The folder then holds `TorpediaML.sh` and the `TorpediaML` folder, which also contains
+`libclrjit.so`. Errors are printed to the terminal. Mods go in `~/Documents/My Games/Torpedia/Mods`.
 
 ### Load mods
 
@@ -63,11 +69,11 @@ step applies the update the next time you start `TorpediaML.exe` (`TorpediaML.sh
 release comes out.
 
 The check asks GitHub for the latest release and sends nothing about you or your game. To turn it off, create an
-empty file named `no-update` in the `TorpediaML` folder.
+empty file named `no-update` in the inner `TorpediaML` folder, next to `TorpediaML.Loader.dll`.
 
 ### Uninstall
 
-Delete `TorpediaML.exe` (`TorpediaML.sh` on Linux) and the `TorpediaML` folder.
+Delete the `TorpediaML` folder next to the game folder.
 
 ### Logs
 
