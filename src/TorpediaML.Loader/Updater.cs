@@ -412,7 +412,7 @@ internal static partial class Updater
         { IsBackground = true }.Start();
     }
 
-    [GeneratedRegex("^[0-9]+\\.[0-9]+\\.[0-9]+$")]
+    [GeneratedRegex("^[0-9]+\\.[0-9]+\\.[0-9]+\\z")]
     private static partial Regex TagPattern();
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
