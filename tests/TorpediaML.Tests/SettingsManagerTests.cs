@@ -80,10 +80,23 @@ public sealed class SettingsManagerTests : IDisposable
         SettingsManager.Start(Root, Legacy);
 
         Assert.False(SettingsManager.CheckForUpdates.Value);
-        Assert.Equal([SettingsManager.CheckForUpdates], SettingsManager.Sections[0].Visible);
+        Assert.False(SettingsManager.CheckForModUpdates.Value);
+        Assert.Equal([SettingsManager.CheckForUpdates, SettingsManager.CheckForModUpdates], SettingsManager.Sections[0].Visible);
         Assert.False(File.Exists(Path.Combine(Legacy, "no-update")));
         SettingsManager.Start(Root, Legacy);
         Assert.False(SettingsManager.CheckForUpdates.Value);
+        Assert.False(SettingsManager.CheckForModUpdates.Value);
+    }
+
+    [Fact]
+    public void The_mod_update_check_defaults_to_the_TorpediaML_update_check()
+    {
+        Directory.CreateDirectory(Root);
+        File.WriteAllText(Path.Combine(Root, "TorpediaML.json"), """{ "check-updates": false }""");
+
+        SettingsManager.Start(Root, Legacy);
+
+        Assert.False(SettingsManager.CheckForModUpdates.Value);
     }
 
     [Fact]
@@ -157,6 +170,7 @@ public sealed class SettingsManagerTests : IDisposable
         SettingsManager.Start(Root, Legacy);
 
         Assert.True(SettingsManager.CheckForUpdates.Value);
+        Assert.True(SettingsManager.CheckForModUpdates.Value);
         Assert.Equal("", SettingsManager.SkippedVersion.Value);
         Assert.False(Directory.Exists(Root));
     }

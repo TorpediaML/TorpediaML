@@ -1,0 +1,252 @@
+using System.Runtime.CompilerServices;
+using System.Text.RegularExpressions;
+
+namespace TorpediaML;
+
+/// <summary>
+/// An enabled mod whose mod.toml names the address it is released from.
+/// </summary>
+internal sealed record UpdatableMod(string Id, string Version, string Address);
+
+/// <summary>
+/// A newer release of an installed mod. <see cref="ReleaseUrl"/> is built by the source from the validated address and
+/// the version tag, never from text the host returned.
+/// </summary>
+internal sealed record ModUpdate(string Id, string Installed, string Latest, string ReleaseUrl);
+
+/// <summary>
+/// A host that mods are released from.
+/// </summary>
+internal interface IModUpdateSource
+{
+    /// <summary>
+    /// True when <paramref name="address"/> is one this source requests. Only such an address is passed to the other members.
+    /// </summary>
+    bool Accepts(string address);
+
+    /// <summary>
+    /// The tag of the latest release, or null when the host names none.
+    /// </summary>
+    Task<string?> LatestTag(string address);
+
+    /// <summary>
+    /// The page of the release with <paramref name="tag"/>, a tag that has been parsed as a version.
+    /// </summary>
+    string ReleaseUrl(string address, string tag);
+}
+
+/// <summary>
+/// Releases on GitHub, for an address that is exactly https://github.com/&lt;owner&gt;/&lt;repo&gt;. The latest tag is read
+/// from where github.com redirects the latest release page, which needs no API call.
+/// </summary>
+internal sealed partial class GitHubSource : IModUpdateSource
+{
+    public bool Accepts(string address) => Repo(address) is not null;
+
+    public async Task<string?> LatestTag(string address)
+    {
+        using HttpClient http = Updater.CreateClient(redirects: false, Updater.CheckTimeout);
+        using HttpResponseMessage response = await http.GetAsync(Validated(address) + "/releases/latest");
+        return Updater.TagFromLocation(response.Headers.Location);
+    }
+
+    public string ReleaseUrl(string address, string tag) => $"{Validated(address)}/releases/tag/{tag}";
+
+    // The address rebuilt from its owner and repo, or null unless it is exactly https://github.com/<owner>/<repo>.
+    private static string? Repo(string address)
+    {
+        Match match = AddressPattern().Match(address);
+        return match.Success && match.Groups[2].Value is not ("." or "..")
+            ? $"https://github.com/{match.Groups[1].Value}/{match.Groups[2].Value}"
+            : null;
+    }
+
+    private static string Validated(string address) =>
+        Repo(address) ?? throw new ArgumentException($"{address} is not a GitHub repository address.", nameof(address));
+
+    // A GitHub login is up to 39 letters, digits and dashes; a repository name is letters, digits, dot, dash and underscore.
+    [GeneratedRegex(@"^https://github\.com/([A-Za-z0-9][A-Za-z0-9-]{0,38})/([A-Za-z0-9._-]{1,100})\z")]
+    private static partial Regex AddressPattern();
+}
+
+/// <summary>
+/// Checks, once per launch and in the background, each enabled mod that names its repository in mod.toml for a newer
+/// release, and lists the mods that have one in a game popup. Nothing is downloaded.
+/// </summary>
+internal static partial class ModUpdates
+{
+    // Found by the background check, waiting for the game's main thread to show them.
+    private static List<ModUpdate>? _pending;
+
+    /// <summary>
+    /// Starts the check on a background thread and returns at once. Does nothing when the player turned off
+    /// <see cref="SettingsManager.CheckForModUpdates"/>.
+    /// </summary>
+    /// <param name="manifest">The reconciled manifest entries.</param>
+    /// <param name="folders">Mod folder by mod id.</param>
+    public static void Start(IEnumerable<(string Id, bool Enabled)> manifest, IReadOnlyDictionary<string, string> folders)
+    {
+        if (!SettingsManager.CheckForModUpdates.Value)
+        {
+            LogFile.Write("mod update check is off in Settings > TorpediaML");
+            return;
+        }
+        Task.Run(async () =>
+        {
+            try
+            {
+                List<UpdatableMod> mods = Find(manifest, folders);
+                List<ModUpdate> updates = await Check(mods, [new GitHubSource()], message => LogFile.Warn(message));
+                LogFile.Write($"{updates.Count} of {mods.Count} mod(s) with an update address have an update");
+                foreach (ModUpdate update in updates)
+                {
+                    LogFile.Write($"{update.Id} {update.Latest} is available, {update.Installed} is installed: {update.ReleaseUrl}");
+                }
+                if (updates.Count > 0)
+                {
+                    Volatile.Write(ref _pending, updates);
+                }
+            }
+            catch (Exception e)
+            {
+                LogFile.Warn("mod update check failed: " + e.Message);
+            }
+        });
+    }
+
+    /// <summary>
+    /// Returns, in manifest order, every enabled mod whose mod.toml has a version and an update address. The mod with id
+    /// core is the game's own content and is never checked.
+    /// </summary>
+    internal static List<UpdatableMod> Find(IEnumerable<(string Id, bool Enabled)> manifest, IReadOnlyDictionary<string, string> folders)
+    {
+        List<UpdatableMod> mods = [];
+        foreach ((string id, bool enabled) in manifest)
+        {
+            if (!enabled || string.Equals(id, "core", StringComparison.OrdinalIgnoreCase) || !folders.TryGetValue(id, out string? folder))
+            {
+                continue;
+            }
+            string toml = Path.Combine(folder, "mod.toml");
+            if (File.Exists(toml) && ReadToml(File.ReadAllText(toml)) is (string version, string address))
+            {
+                mods.Add(new UpdatableMod(id, version, address));
+            }
+        }
+        return mods;
+    }
+
+    /// <summary>
+    /// Reads the top-level <c>version</c> and the <c>update</c> key of the <c>[torpediaml]</c> table from a mod.toml.
+    /// Only one-line strings without escapes are read, which is all these keys need; anything else reads as absent.
+    /// </summary>
+    internal static (string? Version, string? Update) ReadToml(string text)
+    {
+        string table = "";
+        string? version = null;
+        string? update = null;
+        foreach (string line in text.ReplaceLineEndings("\n").Split('\n'))
+        {
+            if (line.TrimStart().StartsWith('['))
+            {
+                Match header = TablePattern().Match(line);
+                table = header.Success ? header.Groups[1].Value : "[";
+                continue;
+            }
+            Match match = KeyPattern().Match(line);
+            if (!match.Success)
+            {
+                continue;
+            }
+            string value = match.Groups[2].Success ? match.Groups[2].Value : match.Groups[3].Value;
+            switch (table, match.Groups[1].Value)
+            {
+                case ("", "version"):
+                    version ??= value;
+                    break;
+                case ("torpediaml", "update"):
+                    update ??= value;
+                    break;
+            }
+        }
+        return (version, update);
+    }
+
+    /// <summary>
+    /// Asks the source that accepts each mod's address for its latest release, all mods at once, and returns the mods whose
+    /// latest tag is a version above the installed one. A mod no source accepts is never requested. A mod whose check
+    /// fails is reported to <paramref name="log"/> and left out; this never throws for one mod.
+    /// </summary>
+    internal static async Task<List<ModUpdate>> Check(IEnumerable<UpdatableMod> mods, IReadOnlyList<IModUpdateSource> sources, Action<string> log)
+    {
+        ModUpdate?[] results = await Task.WhenAll(mods.Select(mod => CheckOne(mod, sources, log)));
+        return [.. results.OfType<ModUpdate>()];
+    }
+
+    /// <summary>
+    /// Pushes the popup for updates found by the check, once. Called on the game's main thread before it draws popups.
+    /// </summary>
+    public static void OpenPending()
+    {
+        if (Volatile.Read(ref _pending) is null || Interlocked.Exchange(ref _pending, null) is not List<ModUpdate> updates)
+        {
+            return;
+        }
+        try
+        {
+            OpenPopup(updates);
+            LogFile.Write("mod update popup opened");
+        }
+        catch (Exception e)
+        {
+            LogFile.Warn("the mod update popup could not be opened: " + e);
+        }
+    }
+
+    private static async Task<ModUpdate?> CheckOne(UpdatableMod mod, IReadOnlyList<IModUpdateSource> sources, Action<string> log)
+    {
+        if (sources.FirstOrDefault(source => source.Accepts(mod.Address)) is not IModUpdateSource source)
+        {
+            log($"{mod.Id}: update address {mod.Address} is not https://github.com/<owner>/<repo>, so it is not checked");
+            return null;
+        }
+        if (Updater.ParseTag(mod.Version) is not Version installed)
+        {
+            log($"{mod.Id}: version {mod.Version} is not MAJOR.MINOR.PATCH, so it is not checked");
+            return null;
+        }
+        try
+        {
+            string? tag = await source.LatestTag(mod.Address);
+            if (tag is null)
+            {
+                log($"{mod.Id}: no release found at {mod.Address}");
+                return null;
+            }
+            if (Updater.ParseTag(tag) is null)
+            {
+                log($"{mod.Id}: latest release tag {tag} is not MAJOR.MINOR.PATCH, so it is ignored");
+                return null;
+            }
+            return Updater.IsNewer(tag, installed, skipped: null)
+                ? new ModUpdate(mod.Id, mod.Version, tag, source.ReleaseUrl(mod.Address, tag))
+                : null;
+        }
+        catch (Exception e)
+        {
+            log($"{mod.Id}: update check failed: {e.Message}");
+            return null;
+        }
+    }
+
+    // Separate so that a game whose popup types have changed fails here, inside the caller's try, and not when the caller
+    // is compiled.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void OpenPopup(List<ModUpdate> updates) => ModUpdatePopup.Open(updates);
+
+    [GeneratedRegex("""^\s*\[\s*([A-Za-z0-9_-]+)\s*\]\s*(?:#.*)?$""")]
+    private static partial Regex TablePattern();
+
+    [GeneratedRegex("""^\s*(version|update)\s*=\s*(?:"([^"\\]*)"|'([^']*)')\s*(?:#.*)?$""")]
+    private static partial Regex KeyPattern();
+}

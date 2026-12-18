@@ -145,10 +145,11 @@ any XML def, so a tag registered in `OnLoad` is known by the time your XML is re
    20:10:54.599  INFO [TorpediaML] mymod: MyMod.MyMod.OnLoad ran
    ```
 
-The log also records TorpediaML's check for a newer release. When there is one, a popup offers it in the game. If
-you start the game from a script that must not stop at a popup, open Settings > TorpediaML in the game and turn off
-"Check for TorpediaML updates", then press Apply. It takes effect at the next start. An empty `no-update` file in the inner
-`TorpediaML` folder, which older versions read, turns the check off at the next start and is then removed.
+The log also records TorpediaML's checks for a newer release of TorpediaML and of mods. When there is one, a popup
+says so in the game. If you start the game from a script that must not stop at a popup, open Settings > TorpediaML in
+the game and turn off "Check for TorpediaML updates" and "Check for mod updates", then press Apply. It takes effect at
+the next start. An empty `no-update` file in the inner `TorpediaML` folder, which older versions read, turns the
+TorpediaML check off at the next start and is then removed.
 
 If `OnLoad` throws, the log has the exception with file names and line numbers, the mod is skipped and the
 other mods still load.
@@ -306,3 +307,25 @@ It is not in `TorpediaML.slnx` because it needs the game's assemblies to build.
 ## Releasing a mod
 
 Zip the `mod` folder, renamed to your mod's name, and tell players it needs TorpediaML.
+
+### Telling players about a new release
+
+If you release on GitHub, name the repository at the end of `mod.toml`:
+
+```toml
+[torpediaml]
+update = "https://github.com/you/MyMod"
+```
+
+When the game starts through TorpediaML, it reads the latest release of that repository. When the release's tag is a
+version above `version` in `mod.toml`, a popup lists your mod with a button that opens the release page. Nothing is
+downloaded. Players can turn the check off with "Check for mod updates" in Settings > TorpediaML. The game ignores the
+`[torpediaml]` table, so the mod still loads without TorpediaML.
+
+- The address must be exactly `https://github.com/<owner>/<repo>`, with nothing after the repository name. Any other
+  address is ignored and logged in `TorpediaML.log`.
+- Tag each release with its bare version, such as `0.2.0`. A tag like `v0.2.0` or `0.2.0-beta` is ignored.
+- `version` in `mod.toml` must be the version you are releasing, so players who install it are not told about it.
+- Keep the table last: in TOML, every key after `[torpediaml]` belongs to that table.
+- If you make your mod by promoting a grid base in the game, each promotion writes a new `mod.toml` and drops the
+  table. Add it again before you zip the mod. Players' copies are not affected.
