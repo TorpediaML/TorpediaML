@@ -16,6 +16,7 @@ public sealed class UpdaterTests : IDisposable
     [InlineData("0.2", false)]
     [InlineData("0.2.0.1", false)]
     [InlineData(" 0.2.0", false)]
+    [InlineData("0.2.0\n", false)]
     [InlineData("0.2.0-beta", false)]
     [InlineData("\u0660.\u0662.\u0660", false)]
     [InlineData("0.2.99999999999", false)]

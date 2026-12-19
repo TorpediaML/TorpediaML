@@ -67,10 +67,14 @@ it while you wait, then Restart now closes the game and starts it again with the
 step applies the update the next time you start `TorpediaML.exe` (`TorpediaML.sh` on Linux). Skip this version stops the popup until a newer
 release comes out.
 
-The check asks GitHub for the latest release and sends nothing about you or your game. To turn it off, open Settings >
-TorpediaML in the game and turn off "Check for TorpediaML updates", then press Apply. It takes effect at the next start. A
-`no-update` file in the inner `TorpediaML` folder, which older versions read, turns the check off at the next start
-and is then removed.
+TorpediaML also checks each enabled mod whose author named its GitHub repository, and lists the mods with a newer
+release in one popup, each with a button that opens its release page. It does not download or install mods.
+
+The check for TorpediaML asks GitHub for the latest release and sends nothing about you or your game. The check for
+mods asks GitHub for the latest release of each of those repositories, so GitHub can see which of those mods you have.
+To turn either off, open Settings > TorpediaML in the game and turn off "Check for TorpediaML updates" or "Check for
+mod updates", then press Apply. It takes effect at the next start. A `no-update` file in the inner `TorpediaML` folder,
+which older versions read, turns the TorpediaML check off at the next start and is then removed.
 
 ### Mod settings
 

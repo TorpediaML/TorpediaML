@@ -27,7 +27,7 @@ internal static partial class Updater
     private const string _latestApiUrl = "https://api.github.com/repos/TorpediaML/TorpediaML/releases/latest";
 
     // Short, so the popup opens while the player is still at the main menu or not at all.
-    private static readonly TimeSpan _checkTimeout = TimeSpan.FromSeconds(5);
+    internal static readonly TimeSpan CheckTimeout = TimeSpan.FromSeconds(5);
 
     // The TorpediaML folder, which holds this assembly.
     private static readonly string _folder = Path.GetDirectoryName(typeof(Updater).Assembly.Location)
@@ -41,13 +41,15 @@ internal static partial class Updater
     public static string StageDirectory => Path.Combine(_folder, "update");
 
     /// <summary>
-    /// Hooks the game's popup drawing and starts the check on a background thread. Returns at once.
+    /// Hooks the game's popup drawing, which also shows the mod update popup, and starts the check on a background
+    /// thread. Returns at once.
     /// </summary>
     public static void Start()
     {
-        if (!SettingsManager.CheckForUpdates.Value)
+        bool checkOwn = SettingsManager.CheckForUpdates.Value;
+        if (!checkOwn && !SettingsManager.CheckForModUpdates.Value)
         {
-            LogFile.Write("update check is off in Settings > TorpediaML");
+            LogFile.Write("update checks are off in Settings > TorpediaML");
             return;
         }
         bool popup = true;
@@ -62,7 +64,14 @@ internal static partial class Updater
             LogFile.Warn("the update popup is unavailable, a message box is used instead: " + e.Message);
             popup = false;
         }
-        Task.Run(() => Check(popup));
+        if (checkOwn)
+        {
+            Task.Run(() => Check(popup));
+        }
+        else
+        {
+            LogFile.Write("TorpediaML update check is off in Settings > TorpediaML");
+        }
     }
 
     public static string ReleaseUrl(string tag) => $"{ReleasesUrl}/tag/{tag}";
@@ -336,7 +345,7 @@ internal static partial class Updater
     {
         try
         {
-            using HttpClient http = CreateClient(redirects: true, _checkTimeout);
+            using HttpClient http = CreateClient(redirects: true, CheckTimeout);
             http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
             return ReadApiReply(await http.GetStringAsync(_latestApiUrl));
         }
@@ -350,12 +359,12 @@ internal static partial class Updater
     // github.com redirects the latest release page to the release's tag. It has no rate limit but gives no notes.
     private static async Task<Release?> FromRedirect()
     {
-        using HttpClient http = CreateClient(redirects: false, _checkTimeout);
+        using HttpClient http = CreateClient(redirects: false, CheckTimeout);
         using HttpResponseMessage response = await http.GetAsync(ReleasesUrl + "/latest");
         return TagFromLocation(response.Headers.Location) is string tag ? new Release(tag, null) : null;
     }
 
-    private static HttpClient CreateClient(bool redirects, TimeSpan timeout)
+    internal static HttpClient CreateClient(bool redirects, TimeSpan timeout)
     {
         HttpClient http = new(new HttpClientHandler { AllowAutoRedirect = redirects }) { Timeout = timeout };
         http.DefaultRequestHeaders.UserAgent.ParseAdd("TorpediaML");
@@ -376,6 +385,7 @@ internal static partial class Updater
     // Runs on the game's main thread at the start of each popup frame, so the popup is pushed where the game pushes its own.
     private static void BeforeDrawPopups()
     {
+        ModUpdates.OpenPending();
         if (Volatile.Read(ref _pending) is null || Interlocked.Exchange(ref _pending, null) is not Release release)
         {
             return;
@@ -412,7 +422,7 @@ internal static partial class Updater
         { IsBackground = true }.Start();
     }
 
-    [GeneratedRegex("^[0-9]+\\.[0-9]+\\.[0-9]+$")]
+    [GeneratedRegex("^[0-9]+\\.[0-9]+\\.[0-9]+\\z")]
     private static partial Regex TagPattern();
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]

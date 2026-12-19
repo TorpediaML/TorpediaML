@@ -11,6 +11,8 @@ namespace Torpedia
     {
         private GameString() => throw null!;
 
+        public string DisplayString => throw null!;
+
         public static GameString GetOrCreate(string keyString, string baseString) => throw null!;
     }
 }
@@ -32,6 +34,16 @@ namespace Torpedia.Ui
     public enum TextColourId : byte
     {
         Body,
+    }
+
+    public enum TextSize : byte
+    {
+        Unset,
+        Smallest,
+        Small,
+        Normal,
+        Display,
+        Spoken,
     }
 
     /// <summary>
@@ -103,11 +115,6 @@ namespace Torpedia.Ui
         public bool Matches(ReadOnlySpan<char> text) => throw null!;
     }
 
-    public static class TableWidgets
-    {
-        public static bool ListRow(ImString id, ImString label, bool selected, ImGuiSelectableFlags flags = ImGuiSelectableFlags.None, bool enabled = true) => throw null!;
-    }
-
     public static class InputWidgets
     {
         public static bool BeginCombo(ImString id, ImString preview, float width = 0f, bool changed = false, bool enabled = true, float popupWidth = 0f, TableSearch? search = null, bool hint = false) => throw null!;
@@ -135,6 +142,13 @@ namespace Torpedia.Ui
         public static bool Tabs(ImString id, ref int selected, ReadOnlySpan<TabEntry> tabs, bool enabled = true, TabSizing sizing = TabSizing.Fit) => throw null!;
     }
 
+    public static class ButtonWidgets
+    {
+        public static float2 MeasureButton(ImString label, float2 minimumSize, TextSize most = TextSize.Normal) => throw null!;
+
+        public static bool Button(ImString id, ImString label, float2 size = default, bool enabled = true) => throw null!;
+    }
+
     public static class PanelWidgets
     {
         public static bool BeginPanel(ImString id, ImString title, float width = 0f, bool border = true, RowLayout bodyLayout = RowLayout.Bare, bool collapsible = false, bool defaultOpen = true) => throw null!;
@@ -146,8 +160,52 @@ namespace Torpedia.Ui
         public static void EndScrollRegion() => throw null!;
     }
 
+    public enum TextStyle : byte
+    {
+        Title,
+        Label,
+        Control,
+        Body,
+        Small,
+        OverPicture,
+        Display,
+        Speech,
+        SpeechShout,
+        SpeechAside,
+    }
+
+    public readonly record struct TableColumn(float Weight, float FixedWidth = 0f)
+    {
+        public static TableColumn Fixed => throw null!;
+
+        public static TableColumn Stretch(float weight = 1f) => throw null!;
+    }
+
+    public static class TableWidgets
+    {
+        public static bool ListRow(ImString id, ImString label, bool selected, ImGuiSelectableFlags flags = ImGuiSelectableFlags.None, bool enabled = true) => throw null!;
+
+        public static bool BeginTable(ImString id, ReadOnlySpan<TableColumn> columns, bool scroll = false, bool edgeToEdge = false, float inset = -1f) => throw null!;
+
+        public static void EndTable(bool edgeToEdge = false, float inset = -1f) => throw null!;
+
+        public static void TableHeader(ReadOnlySpan<string> headers) => throw null!;
+
+        public static float LineRowHeight() => throw null!;
+
+        public static void NextRow(float contentHeight = 0f) => throw null!;
+
+        public static void Cell(int column) => throw null!;
+
+        public static float ContentRowHeight(float contentHeight) => throw null!;
+
+        public static void CentreInCell(float cellHeight, float itemHeight) => throw null!;
+    }
+
     public static class TextWidgets
     {
+        public static void Text(ImString text, TextStyle style, TextColourId meaning = TextColourId.Body, float width = 0f, bool wrap = false, Align align = Align.Start) => throw null!;
+
         public static void Text(ImString text, float width = 0f, bool wrap = false, Align align = Align.Start) => throw null!;
 
         public static void TextDim(ImString text, float width = 0f, bool wrap = false, Align align = Align.Start) => throw null!;
@@ -157,14 +215,6 @@ namespace Torpedia.Ui
         public static float2 MeasureReading(ImString text, float width, ReadingFace face = ReadingFace.Body) => throw null!;
 
         public static float2 MeasureText(ImString text, TextStyle style, float width, bool wrap) => throw null!;
-    }
-
-    public enum TextStyle : byte
-    {
-        Title,
-        Label,
-        Control,
-        Body,
     }
 
     public static class ImGuiHelper

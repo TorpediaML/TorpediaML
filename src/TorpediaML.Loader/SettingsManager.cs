@@ -15,6 +15,8 @@ internal static partial class SettingsManager
 
     public static ModSetting<bool> CheckForUpdates { get; private set; } = null!;
 
+    public static ModSetting<bool> CheckForModUpdates { get; private set; } = null!;
+
     /// <summary>
     /// The TorpediaML version the player chose to skip, or empty.
     /// </summary>
@@ -54,6 +56,8 @@ internal static partial class SettingsManager
         _sections.Clear();
         ModSettings own = new("TorpediaML", "TorpediaML", Path.Combine(root, "TorpediaML.json"));
         CheckForUpdates = own.Toggle("check-updates", "Check for TorpediaML updates", true);
+        // Until the player sets it, it has the value of CheckForUpdates.
+        CheckForModUpdates = own.Toggle("check-mod-updates", "Check for mod updates", CheckForUpdates.Value);
         SkippedVersion = own.Hidden("skipped-version", "");
         _sections.Add(own);
         Migrate(own, legacyFolder);
@@ -122,7 +126,8 @@ internal static partial class SettingsManager
         if (File.Exists(noUpdate))
         {
             CheckForUpdates.Value = false;
-            LogFile.Write("the update check is turned off in Settings > TorpediaML, as TorpediaML\\no-update asked");
+            CheckForModUpdates.Value = false;
+            LogFile.Write("update checks are turned off in Settings > TorpediaML, as TorpediaML\\no-update asked");
             if (own.Save())
             {
                 Delete(noUpdate);

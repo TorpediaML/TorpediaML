@@ -189,6 +189,7 @@ internal static class Loader
             names[id] = traverse.Field<string>("Name").Value;
         }
 
+        ModUpdates.Start(entries, folders);
         List<CodeMod> mods = ModDiscovery.Find(entries, folders);
         LogFile.Write($"{mods.Count} enabled code mod(s) in {modsRoot}");
         ModdedMark.Write(mods.ConvertAll(mod => mod.Id));
