@@ -273,7 +273,15 @@ internal static class ModSettingsTabs
                 bool on = toggle.Shown;
                 if (CheckboxWidgets.Checkbox(toggle.Key, toggle.Label!, ref on, RowLayout.Columns, toggle.Held))
                 {
-                    toggle.Hold(on);
+                    // Turning a preview option on is held only once the player accepts the warning.
+                    if (on && !toggle.Value && (toggle == SettingsManager.PreviewUpdates || toggle == SettingsManager.PreviewModUpdates))
+                    {
+                        PreviewPopup.Open(() => toggle.Hold(true));
+                    }
+                    else
+                    {
+                        toggle.Hold(on);
+                    }
                 }
                 break;
             case ModSetting<int> whole:

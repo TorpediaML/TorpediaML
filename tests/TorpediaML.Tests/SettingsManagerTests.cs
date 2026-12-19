@@ -1,5 +1,7 @@
 namespace TorpediaML.Tests;
 
+// SettingsManager is static, so its tests cannot share it with each other.
+[NotInParallel]
 public sealed class SettingsManagerTests : IDisposable
 {
     private readonly string _folder = Directory.CreateTempSubdirectory("torpediaml-").FullName;
@@ -12,32 +14,30 @@ public sealed class SettingsManagerTests : IDisposable
 
     public void Dispose() => Directory.Delete(_folder, true);
 
-    [Fact]
-    public void The_root_is_Config_TorpediaML_beside_the_Mods_folder()
+    [Test]
+    public async Task The_root_is_Config_TorpediaML_beside_the_Mods_folder()
     {
-        Assert.Equal(Root, SettingsManager.RootFor(Path.Combine(_folder, "Mods")));
-        Assert.Equal(Root, SettingsManager.RootFor(Path.Combine(_folder, "Mods") + Path.DirectorySeparatorChar));
+        await Assert.That(SettingsManager.RootFor(Path.Combine(_folder, "Mods"))).IsEqualTo(Root);
+        await Assert.That(SettingsManager.RootFor(Path.Combine(_folder, "Mods") + Path.DirectorySeparatorChar)).IsEqualTo(Root);
     }
 
-    [Fact]
-    public void Each_mod_gets_its_own_file()
+    [Test]
+    public async Task Each_mod_gets_its_own_file()
     {
         SettingsManager.Start(Root, Legacy);
 
         SettingsManager.For("first", "First").Toggle("on", "On", true).Value = false;
         SettingsManager.For("second", "Second").Toggle("on", "On", true).Value = false;
 
-        Assert.Equal(
-            [Path.Combine(Root, "Mods", "first.json"), Path.Combine(Root, "Mods", "second.json")],
-            Directory.GetFiles(Path.Combine(Root, "Mods")).Order());
+        await Assert.That(Directory.GetFiles(Path.Combine(Root, "Mods")).Order()).IsEquivalentTo([Path.Combine(Root, "Mods", "first.json"), Path.Combine(Root, "Mods", "second.json")], CollectionOrdering.Matching);
     }
 
-    [Theory]
-    [InlineData("ab")]
-    [InlineData("1mod")]
-    [InlineData("MyMod")]
-    [InlineData("my/mod")]
-    [InlineData("mod\n")]
+    [Test]
+    [Arguments("ab")]
+    [Arguments("1mod")]
+    [Arguments("MyMod")]
+    [Arguments("my/mod")]
+    [Arguments("mod\n")]
     public void A_mod_id_outside_the_game_rule_is_rejected(string modId)
     {
         SettingsManager.Start(Root, Legacy);
@@ -45,26 +45,26 @@ public sealed class SettingsManagerTests : IDisposable
         Assert.Throws<ArgumentException>(() => SettingsManager.For(modId, "Name"));
     }
 
-    [Theory]
-    [InlineData("con")]
-    [InlineData("nul")]
-    [InlineData("com1")]
-    [InlineData("lpt9")]
-    [InlineData("nul.pack")]
-    [InlineData("mymod.")]
-    public void A_mod_id_Windows_cannot_use_as_a_file_name_is_rejected(string modId)
+    [Test]
+    [Arguments("con")]
+    [Arguments("nul")]
+    [Arguments("com1")]
+    [Arguments("lpt9")]
+    [Arguments("nul.pack")]
+    [Arguments("mymod.")]
+    public async Task A_mod_id_Windows_cannot_use_as_a_file_name_is_rejected(string modId)
     {
         SettingsManager.Start(Root, Legacy);
 
         ArgumentException e = Assert.Throws<ArgumentException>(() => SettingsManager.For(modId, "Name"));
-        Assert.Contains("Windows", e.Message);
+        await Assert.That(e.Message).Contains("Windows");
     }
 
-    [Theory]
-    [InlineData("console")]
-    [InlineData("com10")]
-    [InlineData("auxiliary")]
-    [InlineData("con-mod")]
+    [Test]
+    [Arguments("console")]
+    [Arguments("com10")]
+    [Arguments("auxiliary")]
+    [Arguments("con-mod")]
     public void A_mod_id_that_only_starts_like_a_device_name_is_accepted(string modId)
     {
         SettingsManager.Start(Root, Legacy);
@@ -72,35 +72,35 @@ public sealed class SettingsManagerTests : IDisposable
         SettingsManager.For(modId, "Name");
     }
 
-    [Fact]
-    public void No_update_turns_the_check_off_and_is_deleted()
+    [Test]
+    public async Task No_update_turns_the_check_off_and_is_deleted()
     {
         File.WriteAllText(Path.Combine(Legacy, "no-update"), "");
 
         SettingsManager.Start(Root, Legacy);
 
-        Assert.False(SettingsManager.CheckForUpdates.Value);
-        Assert.False(SettingsManager.CheckForModUpdates.Value);
-        Assert.Equal([SettingsManager.CheckForUpdates, SettingsManager.CheckForModUpdates], SettingsManager.Sections[0].Visible);
-        Assert.False(File.Exists(Path.Combine(Legacy, "no-update")));
+        await Assert.That(SettingsManager.CheckForUpdates.Value).IsFalse();
+        await Assert.That(SettingsManager.CheckForModUpdates.Value).IsFalse();
+        await Assert.That(SettingsManager.Sections[0].Visible).IsEquivalentTo<IList<IHeldSetting>, IHeldSetting>([SettingsManager.CheckForUpdates, SettingsManager.CheckForModUpdates, SettingsManager.PreviewUpdates, SettingsManager.PreviewModUpdates], CollectionOrdering.Matching);
+        await Assert.That(File.Exists(Path.Combine(Legacy, "no-update"))).IsFalse();
         SettingsManager.Start(Root, Legacy);
-        Assert.False(SettingsManager.CheckForUpdates.Value);
-        Assert.False(SettingsManager.CheckForModUpdates.Value);
+        await Assert.That(SettingsManager.CheckForUpdates.Value).IsFalse();
+        await Assert.That(SettingsManager.CheckForModUpdates.Value).IsFalse();
     }
 
-    [Fact]
-    public void The_mod_update_check_defaults_to_the_TorpediaML_update_check()
+    [Test]
+    public async Task The_mod_update_check_defaults_to_the_TorpediaML_update_check()
     {
         Directory.CreateDirectory(Root);
         File.WriteAllText(Path.Combine(Root, "TorpediaML.json"), """{ "check-updates": false }""");
 
         SettingsManager.Start(Root, Legacy);
 
-        Assert.False(SettingsManager.CheckForModUpdates.Value);
+        await Assert.That(SettingsManager.CheckForModUpdates.Value).IsFalse();
     }
 
-    [Fact]
-    public void No_update_is_kept_when_the_settings_cannot_be_written()
+    [Test]
+    public async Task No_update_is_kept_when_the_settings_cannot_be_written()
     {
         File.WriteAllText(Path.Combine(Legacy, "no-update"), "");
         string blocked = Path.Combine(_folder, "blocked");
@@ -108,70 +108,72 @@ public sealed class SettingsManagerTests : IDisposable
 
         SettingsManager.Start(blocked, Legacy);
 
-        Assert.False(SettingsManager.CheckForUpdates.Value);
-        Assert.True(File.Exists(Path.Combine(Legacy, "no-update")));
+        await Assert.That(SettingsManager.CheckForUpdates.Value).IsFalse();
+        await Assert.That(File.Exists(Path.Combine(Legacy, "no-update"))).IsTrue();
     }
 
-    [Fact]
-    public void Skipped_version_is_carried_over_and_deleted()
+    [Test]
+    public async Task Skipped_version_is_carried_over_and_deleted()
     {
         File.WriteAllText(Path.Combine(Legacy, "skipped-version"), "0.6.0\n");
 
         SettingsManager.Start(Root, Legacy);
 
-        Assert.Equal("0.6.0", SettingsManager.SkippedVersion.Value);
-        Assert.False(File.Exists(Path.Combine(Legacy, "skipped-version")));
+        await Assert.That(SettingsManager.SkippedVersion.Value).IsEqualTo("0.6.0");
+        await Assert.That(File.Exists(Path.Combine(Legacy, "skipped-version"))).IsFalse();
         SettingsManager.Start(Root, Legacy);
-        Assert.Equal("0.6.0", SettingsManager.SkippedVersion.Value);
+        await Assert.That(SettingsManager.SkippedVersion.Value).IsEqualTo("0.6.0");
     }
 
-    [Fact]
-    public void A_skipped_version_that_is_not_a_version_is_ignored()
+    [Test]
+    public async Task A_skipped_version_that_is_not_a_version_is_ignored()
     {
         File.WriteAllText(Path.Combine(Legacy, "skipped-version"), "v0.6.0");
 
         SettingsManager.Start(Root, Legacy);
 
-        Assert.Equal("", SettingsManager.SkippedVersion.Value);
-        Assert.False(File.Exists(Path.Combine(Root, "TorpediaML.json")));
+        await Assert.That(SettingsManager.SkippedVersion.Value).IsEqualTo("");
+        await Assert.That(File.Exists(Path.Combine(Root, "TorpediaML.json"))).IsFalse();
     }
 
-    [Fact]
-    public void Held_edits_of_every_section_are_applied_or_discarded_together()
+    [Test]
+    public async Task Held_edits_of_every_section_are_applied_or_discarded_together()
     {
         SettingsManager.Start(Root, Legacy);
         ModSetting<int> range = SettingsManager.For("first", "First").Slider("range", "Range", 400, 100, 1000);
-        Assert.False(SettingsManager.HasHeld);
+        await Assert.That(SettingsManager.HasHeld).IsFalse();
 
         SettingsManager.CheckForUpdates.Hold(false);
         range.Hold(600);
-        Assert.True(SettingsManager.HasHeld);
+        await Assert.That(SettingsManager.HasHeld).IsTrue();
         SettingsManager.DiscardHeld();
 
-        Assert.False(SettingsManager.HasHeld);
-        Assert.True(SettingsManager.CheckForUpdates.Value);
-        Assert.Equal(400, range.Value);
-        Assert.False(Directory.Exists(Root));
+        await Assert.That(SettingsManager.HasHeld).IsFalse();
+        await Assert.That(SettingsManager.CheckForUpdates.Value).IsTrue();
+        await Assert.That(range.Value).IsEqualTo(400);
+        await Assert.That(Directory.Exists(Root)).IsFalse();
 
         SettingsManager.CheckForUpdates.Hold(false);
         range.Hold(600);
         SettingsManager.ApplyHeld();
 
-        Assert.False(SettingsManager.HasHeld);
-        Assert.False(SettingsManager.CheckForUpdates.Value);
-        Assert.Equal(600, range.Value);
-        Assert.True(File.Exists(Path.Combine(Root, "TorpediaML.json")));
-        Assert.True(File.Exists(Path.Combine(Root, "Mods", "first.json")));
+        await Assert.That(SettingsManager.HasHeld).IsFalse();
+        await Assert.That(SettingsManager.CheckForUpdates.Value).IsFalse();
+        await Assert.That(range.Value).IsEqualTo(600);
+        await Assert.That(File.Exists(Path.Combine(Root, "TorpediaML.json"))).IsTrue();
+        await Assert.That(File.Exists(Path.Combine(Root, "Mods", "first.json"))).IsTrue();
     }
 
-    [Fact]
-    public void Without_old_files_nothing_changes()
+    [Test]
+    public async Task Without_old_files_nothing_changes()
     {
         SettingsManager.Start(Root, Legacy);
 
-        Assert.True(SettingsManager.CheckForUpdates.Value);
-        Assert.True(SettingsManager.CheckForModUpdates.Value);
-        Assert.Equal("", SettingsManager.SkippedVersion.Value);
-        Assert.False(Directory.Exists(Root));
+        await Assert.That(SettingsManager.CheckForUpdates.Value).IsTrue();
+        await Assert.That(SettingsManager.CheckForModUpdates.Value).IsTrue();
+        await Assert.That(SettingsManager.PreviewUpdates.Value).IsFalse();
+        await Assert.That(SettingsManager.PreviewModUpdates.Value).IsFalse();
+        await Assert.That(SettingsManager.SkippedVersion.Value).IsEqualTo("");
+        await Assert.That(Directory.Exists(Root)).IsFalse();
     }
 }

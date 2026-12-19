@@ -13,7 +13,13 @@ internal sealed record UpdatableMod(string Id, string Version, string Address);
 /// from the validated address, the mod id and the version tag, never from text the host returned. <see cref="Address"/>
 /// is the update address in the installed mod.toml.
 /// </summary>
-internal sealed record ModUpdate(string Id, string Installed, string Latest, string ReleaseUrl, string DownloadUrl, string Address);
+internal sealed record ModUpdate(string Id, string Installed, string Latest, string ReleaseUrl, string DownloadUrl, string Address)
+{
+    /// <summary>
+    /// True when <see cref="Latest"/> is below <see cref="Installed"/>: a release that replaces an installed preview.
+    /// </summary>
+    public bool GoBack => Updater.ParseTag(Latest, preview: true) < Updater.ParseTag(Installed, preview: true);
+}
 
 /// <summary>
 /// A host that mods are released from.
@@ -26,9 +32,10 @@ internal interface IModUpdateSource
     bool Accepts(string address);
 
     /// <summary>
-    /// The tag of the latest release, or null when the host names none.
+    /// The tag of the latest release or, when <paramref name="preview"/> is true, the highest tag among the recent
+    /// releases and previews. Null when the host names none.
     /// </summary>
-    Task<string?> LatestTag(string address);
+    Task<string?> LatestTag(string address, bool preview);
 
     /// <summary>
     /// The page of the release with <paramref name="tag"/>, a tag that has been parsed as a version.
@@ -43,14 +50,19 @@ internal interface IModUpdateSource
 
 /// <summary>
 /// Releases on GitHub, for an address that is exactly https://github.com/&lt;owner&gt;/&lt;repo&gt;. The latest tag is read
-/// from where github.com redirects the latest release page, which needs no API call.
+/// from where github.com redirects the latest release page, and with previews from the repository's releases feed;
+/// neither needs an API call.
 /// </summary>
 internal sealed partial class GitHubSource : IModUpdateSource
 {
     public bool Accepts(string address) => Repo(address) is not null;
 
-    public async Task<string?> LatestTag(string address)
+    public async Task<string?> LatestTag(string address, bool preview)
     {
+        if (preview)
+        {
+            return await Updater.FromFeed(Validated(address) + "/releases");
+        }
         using HttpClient http = Updater.CreateClient(redirects: false, Updater.CheckTimeout);
         using HttpResponseMessage response = await http.GetAsync(Validated(address) + "/releases/latest");
         return Updater.TagFromLocation(response.Headers.Location);
@@ -90,8 +102,9 @@ internal static partial class ModUpdates
     private static (object Scan, IEnumerable<(string Id, bool Enabled)> Manifest, IReadOnlyDictionary<string, string> Folders) _installed;
 
     /// <summary>
-    /// Starts the check on a background thread and returns at once. Does nothing when the player turned off
-    /// <see cref="SettingsManager.CheckForModUpdates"/>.
+    /// Starts the check on a background thread and returns at once. The check at start is skipped when the player
+    /// turned off <see cref="SettingsManager.CheckForModUpdates"/>; changing
+    /// <see cref="SettingsManager.PreviewModUpdates"/> runs it either way.
     /// </summary>
     /// <param name="manifest">The reconciled manifest entries.</param>
     /// <param name="folders">Mod folder by mod id.</param>
@@ -99,17 +112,27 @@ internal static partial class ModUpdates
     public static void Start(IEnumerable<(string Id, bool Enabled)> manifest, IReadOnlyDictionary<string, string> folders, object scan)
     {
         _installed = (scan, manifest, folders);
+        // The game may read its mod list more than once; the handler is kept to one.
+        SettingsManager.PreviewModUpdates.Changed -= OnPreviewChanged;
+        SettingsManager.PreviewModUpdates.Changed += OnPreviewChanged;
         if (!SettingsManager.CheckForModUpdates.Value)
         {
             LogFile.Write("mod update check is off in Settings > TorpediaML");
             return;
         }
+        Run(manifest, folders);
+    }
+
+    private static void OnPreviewChanged(bool preview) => Run(_installed.Manifest, _installed.Folders);
+
+    private static void Run(IEnumerable<(string Id, bool Enabled)> manifest, IReadOnlyDictionary<string, string> folders)
+    {
         Task.Run(async () =>
         {
             try
             {
                 List<UpdatableMod> mods = Find(manifest, folders);
-                List<ModUpdate> updates = await Check(mods, [new GitHubSource()], message => LogFile.Warn(message));
+                List<ModUpdate> updates = await Check(mods, [new GitHubSource()], message => LogFile.Warn(message), SettingsManager.PreviewModUpdates.Value);
                 LogFile.Write($"{updates.Count} of {mods.Count} mod(s) with an update address have an update");
                 foreach (ModUpdate update in updates)
                 {
@@ -151,13 +174,16 @@ internal static partial class ModUpdates
 
     /// <summary>
     /// Reads the top-level <c>version</c> and the <c>update</c> key of the <c>[torpediaml]</c> table from a mod.toml.
-    /// Only one-line strings without escapes are read, which is all these keys need; anything else reads as absent.
+    /// When that table has <c>preview = N</c>, the version reads as its release tag, <c>version</c>-preview.N, as the
+    /// game accepts only MAJOR.MINOR.PATCH as a version. Only one-line strings without escapes and a whole number for
+    /// <c>preview</c> are read, which is all these keys need; anything else reads as absent.
     /// </summary>
     internal static (string? Version, string? Update) ReadToml(string text)
     {
         string table = "";
         string? version = null;
         string? update = null;
+        string? preview = null;
         foreach (string line in text.ReplaceLineEndings("\n").Split('\n'))
         {
             if (line.TrimStart().StartsWith('['))
@@ -171,28 +197,33 @@ internal static partial class ModUpdates
             {
                 continue;
             }
-            string value = match.Groups[2].Success ? match.Groups[2].Value : match.Groups[3].Value;
-            switch (table, match.Groups[1].Value)
+            bool number = match.Groups[4].Success;
+            string value = match.Groups[2].Success ? match.Groups[2].Value : match.Groups[number ? 4 : 3].Value;
+            switch (table, match.Groups[1].Value, number)
             {
-                case ("", "version"):
+                case ("", "version", false):
                     version ??= value;
                     break;
-                case ("torpediaml", "update"):
+                case ("torpediaml", "update", false):
                     update ??= value;
+                    break;
+                case ("torpediaml", "preview", true):
+                    preview ??= value;
                     break;
             }
         }
-        return (version, update);
+        return (version is not null && preview is not null ? $"{version}-preview.{preview}" : version, update);
     }
 
     /// <summary>
     /// Asks the source that accepts each mod's address for its latest release, all mods at once, and returns the mods whose
-    /// latest tag is a version above the installed one. A mod no source accepts is never requested. A mod whose check
-    /// fails is reported to <paramref name="log"/> and left out; this never throws for one mod.
+    /// latest tag <see cref="Updater.Offers"/> offers, previews included when <paramref name="preview"/> is true. A mod no
+    /// source accepts is never requested. A mod whose check fails is reported to <paramref name="log"/> and left out;
+    /// this never throws for one mod.
     /// </summary>
-    internal static async Task<List<ModUpdate>> Check(IEnumerable<UpdatableMod> mods, IReadOnlyList<IModUpdateSource> sources, Action<string> log)
+    internal static async Task<List<ModUpdate>> Check(IEnumerable<UpdatableMod> mods, IReadOnlyList<IModUpdateSource> sources, Action<string> log, bool preview)
     {
-        ModUpdate?[] results = await Task.WhenAll(mods.Select(mod => CheckOne(mod, sources, log)));
+        ModUpdate?[] results = await Task.WhenAll(mods.Select(mod => CheckOne(mod, sources, log, preview)));
         return [.. results.OfType<ModUpdate>()];
     }
 
@@ -216,32 +247,32 @@ internal static partial class ModUpdates
         }
     }
 
-    private static async Task<ModUpdate?> CheckOne(UpdatableMod mod, IReadOnlyList<IModUpdateSource> sources, Action<string> log)
+    private static async Task<ModUpdate?> CheckOne(UpdatableMod mod, IReadOnlyList<IModUpdateSource> sources, Action<string> log, bool preview)
     {
         if (sources.FirstOrDefault(source => source.Accepts(mod.Address)) is not IModUpdateSource source)
         {
             log($"{mod.Id}: update address {mod.Address} is not https://github.com/<owner>/<repo>, so it is not checked");
             return null;
         }
-        if (Updater.ParseTag(mod.Version) is not Version installed)
+        if (Updater.ParseTag(mod.Version, preview: true) is not ReleaseVersion installed)
         {
             log($"{mod.Id}: version {mod.Version} is not MAJOR.MINOR.PATCH, so it is not checked");
             return null;
         }
         try
         {
-            string? tag = await source.LatestTag(mod.Address);
+            string? tag = await source.LatestTag(mod.Address, preview);
             if (tag is null)
             {
                 log($"{mod.Id}: no release found at {mod.Address}");
                 return null;
             }
-            if (Updater.ParseTag(tag) is null)
+            if (Updater.ParseTag(tag, preview) is null)
             {
                 log($"{mod.Id}: latest release tag {tag} is not MAJOR.MINOR.PATCH, so it is ignored");
                 return null;
             }
-            return Updater.IsNewer(tag, installed, skipped: null)
+            return Updater.Offers(tag, installed, preview, skipped: null)
                 ? new ModUpdate(mod.Id, mod.Version, tag, source.ReleaseUrl(mod.Address, tag), source.DownloadUrl(mod.Address, mod.Id, tag), mod.Address)
                 : null;
         }
@@ -261,6 +292,6 @@ internal static partial class ModUpdates
     [GeneratedRegex("""^\s*\[\s*([A-Za-z0-9_-]+)\s*\]\s*(?:#.*)?$""")]
     private static partial Regex TablePattern();
 
-    [GeneratedRegex("""^\s*(version|update)\s*=\s*(?:"([^"\\]*)"|'([^']*)')\s*(?:#.*)?$""")]
+    [GeneratedRegex("""^\s*(version|update|preview)\s*=\s*(?:"([^"\\]*)"|'([^']*)'|([0-9]+))\s*(?:#.*)?$""")]
     private static partial Regex KeyPattern();
 }

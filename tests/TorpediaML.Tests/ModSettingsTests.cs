@@ -12,20 +12,20 @@ public sealed class ModSettingsTests : IDisposable
 
     private ModSettings Open() => new("mymod", "My Mod", FilePath);
 
-    [Fact]
-    public void Declared_settings_have_their_defaults_when_there_is_no_file()
+    [Test]
+    public async Task Declared_settings_have_their_defaults_when_there_is_no_file()
     {
         ModSettings settings = Open();
 
-        Assert.True(settings.Toggle("on", "On", true).Value);
-        Assert.Equal(400, settings.Slider("range", "Range", 400, 100, 1000).Value);
-        Assert.Equal(0.5f, settings.Slider("speed", "Speed", 0.5f, 0f, 1f).Value);
-        Assert.Equal("Medium", settings.Choice("size", "Size", "Medium", "Small", "Medium", "Large").Value);
-        Assert.False(File.Exists(FilePath));
+        await Assert.That(settings.Toggle("on", "On", true).Value).IsTrue();
+        await Assert.That(settings.Slider("range", "Range", 400, 100, 1000).Value).IsEqualTo(400);
+        await Assert.That(settings.Slider("speed", "Speed", 0.5f, 0f, 1f).Value).IsEqualTo(0.5f);
+        await Assert.That(settings.Choice("size", "Size", "Medium", "Small", "Medium", "Large").Value).IsEqualTo("Medium");
+        await Assert.That(File.Exists(FilePath)).IsFalse();
     }
 
-    [Fact]
-    public void A_changed_value_is_read_back_by_a_new_instance()
+    [Test]
+    public async Task A_changed_value_is_read_back_by_a_new_instance()
     {
         ModSettings settings = Open();
         settings.Toggle("on", "On", true).Value = false;
@@ -35,64 +35,64 @@ public sealed class ModSettingsTests : IDisposable
 
         ModSettings again = Open();
 
-        Assert.False(again.Toggle("on", "On", true).Value);
-        Assert.Equal(750, again.Slider("range", "Range", 400, 100, 1000).Value);
-        Assert.Equal(0.25f, again.Slider("speed", "Speed", 0.5f, 0f, 1f).Value);
-        Assert.Equal("Large", again.Choice("size", "Size", "Medium", "Small", "Medium", "Large").Value);
-        Assert.Equal([FilePath], Directory.GetFiles(Path.GetDirectoryName(FilePath)!));
+        await Assert.That(again.Toggle("on", "On", true).Value).IsFalse();
+        await Assert.That(again.Slider("range", "Range", 400, 100, 1000).Value).IsEqualTo(750);
+        await Assert.That(again.Slider("speed", "Speed", 0.5f, 0f, 1f).Value).IsEqualTo(0.25f);
+        await Assert.That(again.Choice("size", "Size", "Medium", "Small", "Medium", "Large").Value).IsEqualTo("Large");
+        await Assert.That(Directory.GetFiles(Path.GetDirectoryName(FilePath)!)).IsEquivalentTo([FilePath], CollectionOrdering.Matching);
     }
 
-    [Fact]
-    public void Setting_the_same_value_writes_nothing()
+    [Test]
+    public async Task Setting_the_same_value_writes_nothing()
     {
         ModSettings settings = Open();
         settings.Slider("range", "Range", 400, 100, 1000).Value = 400;
 
-        Assert.False(File.Exists(FilePath));
+        await Assert.That(File.Exists(FilePath)).IsFalse();
     }
 
-    [Fact]
-    public void A_value_of_the_wrong_kind_or_outside_the_limits_gives_that_setting_its_default()
+    [Test]
+    public async Task A_value_of_the_wrong_kind_or_outside_the_limits_gives_that_setting_its_default()
     {
         Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
         File.WriteAllText(FilePath, """{"on":"yes","range":5000,"size":"Huge","speed":0.75}""");
 
         ModSettings settings = Open();
 
-        Assert.True(settings.Toggle("on", "On", true).Value);
-        Assert.Equal(400, settings.Slider("range", "Range", 400, 100, 1000).Value);
-        Assert.Equal("Medium", settings.Choice("size", "Size", "Medium", "Small", "Medium", "Large").Value);
-        Assert.Equal(0.75f, settings.Slider("speed", "Speed", 0.5f, 0f, 1f).Value);
+        await Assert.That(settings.Toggle("on", "On", true).Value).IsTrue();
+        await Assert.That(settings.Slider("range", "Range", 400, 100, 1000).Value).IsEqualTo(400);
+        await Assert.That(settings.Choice("size", "Size", "Medium", "Small", "Medium", "Large").Value).IsEqualTo("Medium");
+        await Assert.That(settings.Slider("speed", "Speed", 0.5f, 0f, 1f).Value).IsEqualTo(0.75f);
     }
 
-    [Fact]
-    public void A_hand_edited_file_with_a_comment_and_a_trailing_comma_is_read()
+    [Test]
+    public async Task A_hand_edited_file_with_a_comment_and_a_trailing_comma_is_read()
     {
         Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
         File.WriteAllText(FilePath, "{\n  // how far the ping reaches\n  \"range\": 750,\n}");
 
-        Assert.Equal(750, Open().Slider("range", "Range", 400, 100, 1000).Value);
+        await Assert.That(Open().Slider("range", "Range", 400, 100, 1000).Value).IsEqualTo(750);
     }
 
-    [Theory]
-    [InlineData("{\"range\":")]
-    [InlineData("[750]")]
-    [InlineData("""{"range":750,"range":800}""")]
-    public void A_broken_file_gives_the_defaults_and_the_next_save_writes_a_valid_file(string json)
+    [Test]
+    [Arguments("{\"range\":")]
+    [Arguments("[750]")]
+    [Arguments("""{"range":750,"range":800}""")]
+    public async Task A_broken_file_gives_the_defaults_and_the_next_save_writes_a_valid_file(string json)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
         File.WriteAllText(FilePath, json);
 
         ModSettings settings = Open();
         ModSetting<int> range = settings.Slider("range", "Range", 400, 100, 1000);
-        Assert.Equal(400, range.Value);
+        await Assert.That(range.Value).IsEqualTo(400);
         range.Value = 600;
 
-        Assert.Equal(600, (int)JsonNode.Parse(File.ReadAllText(FilePath))!["range"]!);
+        await Assert.That((int)JsonNode.Parse(File.ReadAllText(FilePath))!["range"]!).IsEqualTo(600);
     }
 
-    [Fact]
-    public void Keys_no_setting_declares_survive_a_save()
+    [Test]
+    public async Task Keys_no_setting_declares_survive_a_save()
     {
         Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
         File.WriteAllText(FilePath, """{"old":"kept","range":500}""");
@@ -100,19 +100,19 @@ public sealed class ModSettingsTests : IDisposable
         Open().Slider("range", "Range", 400, 100, 1000).Value = 900;
 
         JsonNode saved = JsonNode.Parse(File.ReadAllText(FilePath))!;
-        Assert.Equal("kept", (string)saved["old"]!);
-        Assert.Equal(900, (int)saved["range"]!);
+        await Assert.That((string)saved["old"]!).IsEqualTo("kept");
+        await Assert.That((int)saved["range"]!).IsEqualTo(900);
     }
 
-    [Fact]
-    public void Declaring_a_setting_wrongly_throws()
+    [Test]
+    public async Task Declaring_a_setting_wrongly_throws()
     {
         ModSettings settings = Open();
         settings.Toggle("on", "On", true);
 
         Assert.Throws<InvalidOperationException>(() => settings.Toggle("on", "Again", true));
-        Assert.ThrowsAny<ArgumentException>(() => settings.Toggle("", "On", true));
-        Assert.ThrowsAny<ArgumentException>(() => settings.Toggle("off", " ", true));
+        await Assert.That(() => settings.Toggle("", "On", true)).Throws<ArgumentException>();
+        await Assert.That(() => settings.Toggle("off", " ", true)).Throws<ArgumentException>();
         Assert.Throws<ArgumentException>(() => settings.Slider("range", "Range", 5, 10, 10));
         Assert.Throws<ArgumentException>(() => settings.Slider("speed", "Speed", 0f, 0f, float.PositiveInfinity));
         Assert.Throws<ArgumentOutOfRangeException>(() => settings.Slider("range", "Range", 11, 0, 10));
@@ -121,8 +121,8 @@ public sealed class ModSettingsTests : IDisposable
         Assert.Throws<ArgumentOutOfRangeException>(() => settings.Choice("size", "Size", "Huge", "Small", "Large"));
     }
 
-    [Fact]
-    public void Setting_a_value_outside_the_limits_throws()
+    [Test]
+    public async Task Setting_a_value_outside_the_limits_throws()
     {
         ModSettings settings = Open();
         ModSetting<int> range = settings.Slider("range", "Range", 400, 100, 1000);
@@ -130,11 +130,11 @@ public sealed class ModSettingsTests : IDisposable
 
         Assert.Throws<ArgumentOutOfRangeException>(() => range.Value = 1001);
         Assert.Throws<ArgumentOutOfRangeException>(() => size.Value = "Huge");
-        Assert.Equal(400, range.Value);
+        await Assert.That(range.Value).IsEqualTo(400);
     }
 
-    [Fact]
-    public void Changed_runs_once_per_change_and_not_for_the_same_value()
+    [Test]
+    public async Task Changed_runs_once_per_change_and_not_for_the_same_value()
     {
         ModSetting<int> range = Open().Slider("range", "Range", 400, 100, 1000);
         List<int> seen = [];
@@ -144,23 +144,23 @@ public sealed class ModSettingsTests : IDisposable
         range.Value = 500;
         range.Value = 600;
 
-        Assert.Equal([500, 600], seen);
+        await Assert.That(seen).IsEquivalentTo([500, 600], CollectionOrdering.Matching);
     }
 
-    [Fact]
-    public void A_throwing_Changed_handler_does_not_escape()
+    [Test]
+    public async Task A_throwing_Changed_handler_does_not_escape()
     {
         ModSetting<bool> on = Open().Toggle("on", "On", true);
         on.Changed += _ => throw new InvalidOperationException("broken handler");
 
         on.Value = false;
 
-        Assert.False(on.Value);
-        Assert.True(File.Exists(FilePath));
+        await Assert.That(on.Value).IsFalse();
+        await Assert.That(File.Exists(FilePath)).IsTrue();
     }
 
-    [Fact]
-    public void A_held_edit_is_applied_and_written_once_with_one_Changed()
+    [Test]
+    public async Task A_held_edit_is_applied_and_written_once_with_one_Changed()
     {
         ModSettings settings = Open();
         ModSetting<int> range = settings.Slider("range", "Range", 400, 100, 1000);
@@ -170,22 +170,22 @@ public sealed class ModSettingsTests : IDisposable
         range.Hold(600);
         range.Hold(700);
 
-        Assert.True(settings.HasHeld);
-        Assert.Equal(400, range.Value);
-        Assert.Equal(700, range.Shown);
-        Assert.Empty(seen);
-        Assert.False(File.Exists(FilePath));
+        await Assert.That(settings.HasHeld).IsTrue();
+        await Assert.That(range.Value).IsEqualTo(400);
+        await Assert.That(range.Shown).IsEqualTo(700);
+        await Assert.That(seen).IsEmpty();
+        await Assert.That(File.Exists(FilePath)).IsFalse();
 
         settings.ApplyHeld();
 
-        Assert.False(settings.HasHeld);
-        Assert.Equal(700, range.Value);
-        Assert.Equal([700], seen);
-        Assert.Equal(700, (int)JsonNode.Parse(File.ReadAllText(FilePath))!["range"]!);
+        await Assert.That(settings.HasHeld).IsFalse();
+        await Assert.That(range.Value).IsEqualTo(700);
+        await Assert.That(seen).IsEquivalentTo([700], CollectionOrdering.Matching);
+        await Assert.That((int)JsonNode.Parse(File.ReadAllText(FilePath))!["range"]!).IsEqualTo(700);
     }
 
-    [Fact]
-    public void A_discarded_edit_leaves_the_value_and_the_file()
+    [Test]
+    public async Task A_discarded_edit_leaves_the_value_and_the_file()
     {
         ModSettings settings = Open();
         ModSetting<int> range = settings.Slider("range", "Range", 400, 100, 1000);
@@ -199,38 +199,38 @@ public sealed class ModSettingsTests : IDisposable
         settings.DiscardHeld();
         settings.ApplyHeld();
 
-        Assert.False(settings.HasHeld);
-        Assert.Equal(500, range.Value);
-        Assert.Equal(500, range.Shown);
-        Assert.Equal(0, changes);
-        Assert.False(File.Exists(FilePath));
+        await Assert.That(settings.HasHeld).IsFalse();
+        await Assert.That(range.Value).IsEqualTo(500);
+        await Assert.That(range.Shown).IsEqualTo(500);
+        await Assert.That(changes).IsEqualTo(0);
+        await Assert.That(File.Exists(FilePath)).IsFalse();
     }
 
-    [Fact]
-    public void Holding_the_applied_value_drops_the_hold()
+    [Test]
+    public async Task Holding_the_applied_value_drops_the_hold()
     {
         ModSettings settings = Open();
         ModSetting<bool> on = settings.Toggle("on", "On", true);
 
         on.Hold(false);
-        Assert.True(on.Held);
+        await Assert.That(on.Held).IsTrue();
         on.Hold(true);
 
-        Assert.False(on.Held);
-        Assert.False(settings.HasHeld);
+        await Assert.That(on.Held).IsFalse();
+        await Assert.That(settings.HasHeld).IsFalse();
     }
 
-    [Fact]
-    public void Holding_a_value_outside_the_limits_throws()
+    [Test]
+    public async Task Holding_a_value_outside_the_limits_throws()
     {
         ModSetting<int> range = Open().Slider("range", "Range", 400, 100, 1000);
 
         Assert.Throws<ArgumentOutOfRangeException>(() => range.Hold(1001));
-        Assert.False(range.Held);
+        await Assert.That(range.Held).IsFalse();
     }
 
-    [Fact]
-    public void HoldDefaults_holds_each_declared_default_of_that_section_only()
+    [Test]
+    public async Task HoldDefaults_holds_each_declared_default_of_that_section_only()
     {
         ModSettings settings = Open();
         ModSetting<int> range = settings.Slider("range", "Range", 400, 100, 1000);
@@ -243,13 +243,13 @@ public sealed class ModSettingsTests : IDisposable
 
         settings.HoldDefaults();
 
-        Assert.Equal(400, range.Shown);
-        Assert.Equal("Medium", size.Shown);
-        Assert.Equal(900, range.Value);
-        Assert.False(other.HasHeld);
+        await Assert.That(range.Shown).IsEqualTo(400);
+        await Assert.That(size.Shown).IsEqualTo("Medium");
+        await Assert.That(range.Value).IsEqualTo(900);
+        await Assert.That(other.HasHeld).IsFalse();
         settings.ApplyHeld();
-        Assert.Equal(400, range.Value);
-        Assert.Equal("Medium", Open().Choice("size", "Size", "Medium", "Small", "Medium", "Large").Value);
-        Assert.False(otherOn.Value);
+        await Assert.That(range.Value).IsEqualTo(400);
+        await Assert.That(Open().Choice("size", "Size", "Medium", "Small", "Medium", "Large").Value).IsEqualTo("Medium");
+        await Assert.That(otherOn.Value).IsFalse();
     }
 }

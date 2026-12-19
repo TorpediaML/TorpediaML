@@ -12,8 +12,8 @@ internal static class ModdedMark
     // Null until Write has run; the crash handler writes nothing before then.
     private static string? _line;
 
-    internal static string Line(Version version, IReadOnlyCollection<string> ids) =>
-        $"[TorpediaML] this game is modded: TorpediaML {version.ToString(3)}, code mods: {(ids.Count == 0 ? "none" : string.Join(", ", ids))}";
+    internal static string Line(ReleaseVersion version, IReadOnlyCollection<string> ids) =>
+        $"[TorpediaML] this game is modded: TorpediaML {version}, code mods: {(ids.Count == 0 ? "none" : string.Join(", ", ids))}";
 
     /// <summary>
     /// Marks the game log. Never throws: a failure is logged to TorpediaML.log.

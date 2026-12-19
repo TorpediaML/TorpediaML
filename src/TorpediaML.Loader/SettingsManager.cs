@@ -22,6 +22,10 @@ internal static partial class SettingsManager
 
     public static ModSetting<bool> CheckForModUpdates { get; private set; } = null!;
 
+    public static ModSetting<bool> PreviewUpdates { get; private set; } = null!;
+
+    public static ModSetting<bool> PreviewModUpdates { get; private set; } = null!;
+
     /// <summary>
     /// The TorpediaML version the player chose to skip, or empty.
     /// </summary>
@@ -64,6 +68,8 @@ internal static partial class SettingsManager
         CheckForUpdates = own.Toggle("check-updates", "Check for TorpediaML updates", true);
         // Until the player sets it, it has the value of CheckForUpdates.
         CheckForModUpdates = own.Toggle("check-mod-updates", "Check for mod updates", CheckForUpdates.Value);
+        PreviewUpdates = own.Toggle("preview-updates", "Use preview versions of TorpediaML", false);
+        PreviewModUpdates = own.Toggle("preview-mod-updates", "Use preview versions of mods", false);
         SkippedVersion = own.Hidden("skipped-version", "");
         _sections.Add(own);
         Migrate(own, legacyFolder);

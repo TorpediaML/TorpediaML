@@ -6,8 +6,8 @@ public sealed class ModDiscoveryTests : IDisposable
 
     public void Dispose() => Directory.Delete(_modsRoot, true);
 
-    [Fact]
-    public void Find_returns_enabled_mods_with_code_in_manifest_order()
+    [Test]
+    public async Task Find_returns_enabled_mods_with_code_in_manifest_order()
     {
         Dictionary<string, string> folders = new()
         {
@@ -25,11 +25,9 @@ public sealed class ModDiscoveryTests : IDisposable
 
         List<CodeMod> mods = ModDiscovery.Find(manifest, folders);
 
-        Assert.Equal(["beta", "alpha"], mods.Select(mod => mod.Id));
-        Assert.Equal(folders["beta"], mods[0].Directory);
-        Assert.Equal(
-            [Path.Combine(folders["beta"], "Code", "A.dll"), Path.Combine(folders["beta"], "Code", "B.dll")],
-            mods[0].Dlls);
+        await Assert.That(mods.Select(mod => mod.Id)).IsEquivalentTo(["beta", "alpha"], CollectionOrdering.Matching);
+        await Assert.That(mods[0].Directory).IsEqualTo(folders["beta"]);
+        await Assert.That(mods[0].Dlls).IsEquivalentTo([Path.Combine(folders["beta"], "Code", "A.dll"), Path.Combine(folders["beta"], "Code", "B.dll")], CollectionOrdering.Matching);
     }
 
     /// <summary>

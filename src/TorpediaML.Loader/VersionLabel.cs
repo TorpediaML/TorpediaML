@@ -7,7 +7,7 @@ namespace TorpediaML;
 /// </summary>
 internal static class VersionLabel
 {
-    private static readonly string _label = $"TorpediaML {Updater.Current.ToString(3)} enabled · ";
+    private static readonly string _label = $"TorpediaML {Updater.Current} enabled · ";
 
     // The game's version text. Null when the label is unavailable.
     private static AccessTools.FieldRef<string?>? _versionText;

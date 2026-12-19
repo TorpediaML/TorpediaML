@@ -80,6 +80,23 @@ To turn either off, open Settings > TorpediaML in the game and turn off "Check f
 mod updates", then press Apply. It takes effect at the next start. A `no-update` file in the inner `TorpediaML` folder,
 which older versions read, turns the TorpediaML check off at the next start and is then removed.
 
+#### Preview versions
+
+Preview versions let you try a TorpediaML or a mod before its release. They can carry breaking changes and can break
+your saves, so they are off unless you turn them on. Settings > TorpediaML has "Use preview versions of TorpediaML" and
+"Use preview versions of mods". Ticking either asks you to confirm; Cancel leaves it off. Press Apply and the matching
+check runs at once, even when its update check is off, and the popup offers the newest preview or release. For
+TorpediaML, Update and Restart now start the game again with the preview, and the mod check after that start lists
+the mod previews when that option is on. A preview's version reads as `0.6.0-preview.1`, and the release `0.6.0`
+replaces it through the normal update.
+
+To go back, untick the option and press Apply. The popup then offers the latest release even though it is older than
+the preview you have: Go back for TorpediaML, and a row marked go back for each mod. It is offered again at each start,
+while the update check is on, until you take it. Going back with TorpediaML overwrites its files and leaves any file
+only the preview had in place, unused; a mod's folder is replaced whole. A save made with a preview mod may not load
+once that mod goes back. If a preview of TorpediaML fails before you can reach Settings, unzip the latest release over
+your install as in the installation steps above.
+
 ### Mod settings
 
 The game's Settings window, from the main menu or in a running game, has two more tabs: TorpediaML, with
@@ -166,7 +183,10 @@ writes `dist/TorpediaML-<version>-linux.tar.gz`, which needs a C compiler for th
 in `Directory.Build.props`.
 
 To release, push a tag that is the version number, such as `0.2.0`. The workflow in `.github/workflows` builds,
-tests and publishes the zip as a GitHub Release, using the tag as the version.
+tests and publishes the zip as a GitHub Release, using the tag as the version. A tag such as `0.6.0-preview.1` is
+published as a pre-release, which only players with "Use preview versions of TorpediaML" are offered.
+`scripts/preview.ps1 -Version 0.6.0` tags the current commit as the next preview of that version and pushes the tag.
+Publishing the release `0.6.0` deletes the `0.6.0-preview.N` releases and their tags.
 
 ## Licence
 
