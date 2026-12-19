@@ -8,19 +8,19 @@ public sealed class BundleTests : IDisposable
 
     public void Dispose() => Directory.Delete(_folder, true);
 
-    [Fact]
-    public void ExtractAssemblies_copies_only_assemblies()
+    [Test]
+    public async Task ExtractAssemblies_copies_only_assemblies()
     {
         string exe = WriteBundle(compressedSize: 0);
 
         int copied = Bundle.ExtractAssemblies(exe, Path.Combine(_folder, "refs"));
 
-        Assert.Equal(1, copied);
-        Assert.Equal("hello"u8.ToArray(), File.ReadAllBytes(Path.Combine(_folder, "refs", "sub", "Game.dll")));
-        Assert.False(File.Exists(Path.Combine(_folder, "refs", "Game.deps.json")));
+        await Assert.That(copied).IsEqualTo(1);
+        await Assert.That(File.ReadAllBytes(Path.Combine(_folder, "refs", "sub", "Game.dll"))).IsEquivalentTo("hello"u8.ToArray(), CollectionOrdering.Matching);
+        await Assert.That(File.Exists(Path.Combine(_folder, "refs", "Game.deps.json"))).IsFalse();
     }
 
-    [Fact]
+    [Test]
     public void ExtractAssemblies_rejects_a_compressed_assembly()
     {
         string exe = WriteBundle(compressedSize: 3);
@@ -28,7 +28,7 @@ public sealed class BundleTests : IDisposable
         Assert.Throws<InvalidDataException>(() => Bundle.ExtractAssemblies(exe, Path.Combine(_folder, "refs")));
     }
 
-    [Fact]
+    [Test]
     public void ExtractAssemblies_rejects_a_file_without_a_bundle()
     {
         string exe = Path.Combine(_folder, "plain.exe");
@@ -37,20 +37,20 @@ public sealed class BundleTests : IDisposable
         Assert.Throws<InvalidDataException>(() => Bundle.ExtractAssemblies(exe, Path.Combine(_folder, "refs")));
     }
 
-    [Fact]
-    public void AssemblyNames_lists_each_assembly_once()
+    [Test]
+    public async Task AssemblyNames_lists_each_assembly_once()
     {
         string exe = WriteBundle(compressedSize: 0, withSatellites: true);
 
-        Assert.Equal(["Game", "Game.resources"], Bundle.AssemblyNames(exe));
+        await Assert.That(Bundle.AssemblyNames(exe)).IsEquivalentTo(["Game", "Game.resources"], CollectionOrdering.Matching);
     }
 
-    [Fact]
-    public void AssemblyNames_lists_a_compressed_assembly()
+    [Test]
+    public async Task AssemblyNames_lists_a_compressed_assembly()
     {
         string exe = WriteBundle(compressedSize: 3);
 
-        Assert.Equal(["Game"], Bundle.AssemblyNames(exe));
+        await Assert.That(Bundle.AssemblyNames(exe)).IsEquivalentTo(["Game"], CollectionOrdering.Matching);
     }
 
     /// <summary>

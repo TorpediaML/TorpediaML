@@ -147,7 +147,10 @@ internal sealed class ModUpdatePopup : Popup
                 return (ready == 1 ? "1 mod is ready." : $"{ready} mods are ready.")
                     + " Restart the game to use the new versions, or they are used the next time you start it.";
             }
-            return _rows.Length == 1 ? "1 mod has a newer release." : $"{_rows.Length} mods have a newer release.";
+            return (_rows.Length == 1 ? "1 mod has a newer release." : $"{_rows.Length} mods have a newer release.")
+                + (Array.Exists(_rows, row => row.Update.GoBack)
+                    ? " A mod marked go back replaces its preview with the latest release. A save made with the preview may not load with it."
+                    : "");
         }
     }
 
@@ -194,7 +197,7 @@ internal sealed class ModUpdatePopup : Popup
                 CheckboxWidgets.Checkbox("TorpediaML.ModUpdates.Check." + i, "", ref row.Checked, enabled: idle && row.Checkable);
                 Cell(1, row.Update.Id);
                 Cell(2, row.Update.Installed);
-                Cell(3, row.Update.Latest);
+                Cell(3, row.Update.GoBack ? row.Update.Latest + " (go back)" : row.Update.Latest);
                 switch (row.State)
                 {
                     case State.Idle:
@@ -362,7 +365,10 @@ internal sealed class ModUpdatePopup : Popup
             await ModInstall.Download(update.DownloadUrl, zip, percent => row.Percent = percent, cancel);
             ModInstall.Extract(zip, stage);
             File.Delete(zip);
+            (string? version, string? newAddress) = ModUpdates.ReadToml(File.ReadAllText(Path.Combine(stage, "mod.toml")));
+            // The game reads a preview's version without its -preview.N, which ReadToml adds back to match the tag.
             ModFacts staged = GameMods.Staged(root, stage);
+            staged = staged with { Version = version ?? staged.Version };
             if (ModInstall.Refusal(staged, update.Id, update.Latest, enabled, gameVersion, notChecked) is string refusal)
             {
                 throw new InvalidDataException(refusal);
@@ -382,7 +388,7 @@ internal sealed class ModUpdatePopup : Popup
                 ModInstall.HasCode(installed),
                 ModInstall.HasCode(stage),
                 update.Address,
-                ModUpdates.ReadToml(File.ReadAllText(Path.Combine(stage, "mod.toml"))).Update);
+                newAddress);
             if (warning is not null && !await Ask(row, warning, cancel))
             {
                 throw new InvalidDataException("You skipped this update.");

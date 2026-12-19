@@ -325,7 +325,8 @@ TorpediaML.
 
 - The address must be exactly `https://github.com/<owner>/<repo>`, with nothing after the repository name. Any other
   address is ignored and logged in `TorpediaML.log`.
-- Tag each release with its bare version, such as `0.2.0`. A tag like `v0.2.0` or `0.2.0-beta` is ignored.
+- Tag each release with its bare version, such as `0.2.0`. A tag like `v0.2.0` or `0.2.0-beta` is ignored. A preview
+  is tagged `0.2.0-preview.1`, as below.
 - `version` in `mod.toml` must be the version you are releasing, so players who install it are not told about it.
 - Keep the table last: in TOML, every key after `[torpediaml]` belongs to that table.
 - If you make your mod by promoting a grid base in the game, each promotion writes a new `mod.toml` and drops the
@@ -339,7 +340,8 @@ For players to update your mod from the popup, the release must hold one file na
 - Put the mod's files either at the top of the zip (`mod.toml` beside `Code`, `Data` and the rest) or in one folder
   at the top of the zip with nothing beside it (`Botany/mod.toml`, `Botany/Code` and so on), as when zipping the mod
   folder for manual install. The folder's name does not matter. Any other layout is refused.
-- `id` in that `mod.toml` must be the installed mod's id, and `version` must equal the tag.
+- `id` in that `mod.toml` must be the installed mod's id, and `version` must equal the tag (for a preview, `version`
+  and `preview` together, as below).
 - The game must accept the mod as it is: its `required_game_version` must fit the player's game, every `requires`
   entry must be installed and enabled at a version it accepts, no enabled mod may be `incompatible` with it, and no
   enabled mod that requires yours may refuse the new version. Otherwise the popup says why and leaves the installed
@@ -352,3 +354,34 @@ For players to update your mod from the popup, the release must hold one file na
   the player is told and accepts or skips the update.
 - The new version replaces the installed mod folder the next time the game starts. Files written into the mod folder
   are lost; settings and the data folder in `Config\TorpediaML` are kept.
+
+### Preview releases
+
+A preview lets players who opt in test a version before you release it, without reaching anyone else.
+
+- Tag it `MAJOR.MINOR.PATCH-preview.N`, such as `0.3.0-preview.1`, and mark the GitHub release as a pre-release.
+  `0.3.0-preview.1` comes before `0.3.0-preview.2`, which comes before `0.3.0`.
+- The release file is `<mod id>-<tag>.zip`, such as `botany-0.3.0-preview.1.zip`.
+- The game accepts only `MAJOR.MINOR.PATCH` as `version`, and does not load a mod whose version has a suffix. So keep
+  `version` at the three numbers and add the preview number to the `[torpediaml]` table:
+
+  ```toml
+  version = "0.3.0"
+
+  [torpediaml]
+  update = "https://github.com/you/MyMod"
+  preview = 1
+  ```
+
+  TorpediaML reads this as `0.3.0-preview.1`, which must equal the tag. `preview` is a bare number, not a string, and
+  belongs in the `[torpediaml]` table: a top-level `preview` key is the game's own. Remove it for the release `0.3.0`.
+- The game sees the preview as `0.3.0`, so `requires` and `incompatible` ranges of other mods treat it as `0.3.0`.
+- Players without "Use preview versions of mods" never see a preview: the check reads the latest release, which GitHub
+  never sets to a pre-release. Players with it on get the highest version among your recent releases and previews.
+
+Players turn previews on in Settings > TorpediaML with "Use preview versions of TorpediaML" and "Use preview versions
+of mods", after confirming a warning that previews can carry breaking changes and break saves. To go back, they untick
+the option and press Apply: the popup offers the latest release even though it is older, marked go back. Going back
+replaces the mod folder, so files only the preview had are gone with it, but a save made with the preview may not load
+with the release. If a preview of TorpediaML fails before Settings can be reached, unzip the latest TorpediaML release
+over the install, as when installing it.

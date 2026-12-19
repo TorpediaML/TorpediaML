@@ -21,219 +21,197 @@ public sealed class ModInstallTests : IDisposable
 
     public void Dispose() => Directory.Delete(_folder, true);
 
-    [Theory]
-    [InlineData("https://objects.githubusercontent.com/github-production-release-asset/1/2", true)]
-    [InlineData("https://release-assets.githubusercontent.com/x", true)]
-    [InlineData("http://objects.githubusercontent.com/x", false)]
-    [InlineData("https://githubusercontent.com/x", false)]
-    [InlineData("https://githubusercontent.com.evil.example/x", false)]
-    [InlineData("https://example.com/x", false)]
-    public void IsDownloadHost_accepts_only_GitHub_download_hosts_over_https(string location, bool accepted)
+    [Test]
+    [Arguments("https://objects.githubusercontent.com/github-production-release-asset/1/2", true)]
+    [Arguments("https://release-assets.githubusercontent.com/x", true)]
+    [Arguments("http://objects.githubusercontent.com/x", false)]
+    [Arguments("https://githubusercontent.com/x", false)]
+    [Arguments("https://githubusercontent.com.evil.example/x", false)]
+    [Arguments("https://example.com/x", false)]
+    public async Task IsDownloadHost_accepts_only_GitHub_download_hosts_over_https(string location, bool accepted)
     {
-        Assert.Equal(accepted, ModInstall.IsDownloadHost(new Uri(location)));
+        await Assert.That(ModInstall.IsDownloadHost(new Uri(location))).IsEqualTo(accepted);
     }
 
-    [Fact]
-    public void IsDownloadHost_refuses_a_relative_location()
+    [Test]
+    public async Task IsDownloadHost_refuses_a_relative_location()
     {
-        Assert.False(ModInstall.IsDownloadHost(new Uri("/owner/repo", UriKind.Relative)));
+        await Assert.That(ModInstall.IsDownloadHost(new Uri("/owner/repo", UriKind.Relative))).IsFalse();
     }
 
-    [Fact]
-    public void Extract_unpacks_a_mod_with_mod_toml_at_the_top()
+    [Test]
+    public async Task Extract_unpacks_a_mod_with_mod_toml_at_the_top()
     {
         string stage = Path.Combine(Updates, "botany");
 
         ModInstall.Extract(Zip("mod.toml", "Code/Botany.dll", "Data\\plants.xml"), stage);
 
-        Assert.Equal(
-            [Path.Combine("Code", "Botany.dll"), Path.Combine("Data", "plants.xml"), "mod.toml"],
-            Directory.GetFiles(stage, "*", SearchOption.AllDirectories).Select(file => Path.GetRelativePath(stage, file)).Order());
+        await Assert.That(Directory.GetFiles(stage, "*", SearchOption.AllDirectories).Select(file => Path.GetRelativePath(stage, file)).Order()).IsEquivalentTo([Path.Combine("Code", "Botany.dll"), Path.Combine("Data", "plants.xml"), "mod.toml"], CollectionOrdering.Matching);
     }
 
-    [Fact]
-    public void Extract_refuses_an_entry_outside_the_stage()
+    [Test]
+    public async Task Extract_refuses_an_entry_outside_the_stage()
     {
         string stage = Path.Combine(Updates, "botany");
 
         Assert.Throws<InvalidDataException>(() => ModInstall.Extract(Zip("mod.toml", "../escaped.txt"), stage));
-        Assert.False(File.Exists(Path.Combine(Updates, "escaped.txt")));
+        await Assert.That(File.Exists(Path.Combine(Updates, "escaped.txt"))).IsFalse();
     }
 
-    [Fact]
+    [Test]
     public void Extract_refuses_too_many_entries()
     {
         Assert.Throws<InvalidDataException>(() => ModInstall.Extract(Zip("mod.toml", "a", "b"), Path.Combine(Updates, "botany"), maxEntries: 2));
     }
 
-    [Fact]
+    [Test]
     public void Extract_refuses_too_many_bytes()
     {
         // Each entry holds its own name, so these two hold 16 bytes.
         Assert.Throws<InvalidDataException>(() => ModInstall.Extract(Zip("mod.toml", "Data/a.x"), Path.Combine(Updates, "botany"), maxBytes: 15));
     }
 
-    [Fact]
-    public void Extract_unpacks_a_mod_in_one_folder_without_that_folder()
+    [Test]
+    public async Task Extract_unpacks_a_mod_in_one_folder_without_that_folder()
     {
         string stage = Path.Combine(Updates, "botany");
 
         ModInstall.Extract(Zip("Botany/", "Botany/mod.toml", "Botany/Code/Botany.dll", "Botany\\Data\\plants.xml"), stage);
 
-        Assert.Equal(
-            [Path.Combine("Code", "Botany.dll"), Path.Combine("Data", "plants.xml"), "mod.toml"],
-            Directory.GetFiles(stage, "*", SearchOption.AllDirectories).Select(file => Path.GetRelativePath(stage, file)).Order());
+        await Assert.That(Directory.GetFiles(stage, "*", SearchOption.AllDirectories).Select(file => Path.GetRelativePath(stage, file)).Order()).IsEquivalentTo([Path.Combine("Code", "Botany.dll"), Path.Combine("Data", "plants.xml"), "mod.toml"], CollectionOrdering.Matching);
     }
 
-    [Fact]
-    public void Extract_refuses_an_entry_in_the_one_folder_that_points_outside_the_stage()
+    [Test]
+    public async Task Extract_refuses_an_entry_in_the_one_folder_that_points_outside_the_stage()
     {
         string stage = Path.Combine(Updates, "botany");
 
         Assert.Throws<InvalidDataException>(() => ModInstall.Extract(Zip("Botany/mod.toml", "Botany/../escaped.txt"), stage));
-        Assert.False(File.Exists(Path.Combine(Updates, "escaped.txt")));
+        await Assert.That(File.Exists(Path.Combine(Updates, "escaped.txt"))).IsFalse();
     }
 
-    [Theory]
-    [InlineData("Code/Botany.dll")]
-    [InlineData("Botany/mod.toml", "Fisheries/mod.toml")]
-    [InlineData("Botany/Code/mod.toml")]
-    [InlineData("Botany/mod.toml", "readme.txt")]
+    [Test]
+    [Arguments("Code/Botany.dll")]
+    [Arguments("Botany/mod.toml", "Fisheries/mod.toml")]
+    [Arguments("Botany/Code/mod.toml")]
+    [Arguments("Botany/mod.toml", "readme.txt")]
     public void Extract_refuses_a_zip_without_mod_toml_at_the_top_or_in_one_folder(params string[] names)
     {
         Assert.Throws<InvalidDataException>(() => ModInstall.Extract(Zip(names), Path.Combine(Updates, "botany")));
     }
 
-    [Fact]
-    public void Refusal_accepts_a_newer_version_that_fits()
+    [Test]
+    public async Task Refusal_accepts_a_newer_version_that_fits()
     {
         Dictionary<string, ModFacts> enabled = Enabled(Facts("botany", "0.1.0"), Facts("core-lib", "1.0.0"));
 
-        Assert.Null(ModInstall.Refusal(Facts("botany", "0.2.0", requires: [Range("core-lib", "1.0.0")]), "botany", "0.2.0", enabled, "1.0.0", _noneUnchecked));
+        await Assert.That(ModInstall.Refusal(Facts("botany", "0.2.0", requires: [Range("core-lib", "1.0.0")]), "botany", "0.2.0", enabled, "1.0.0", _noneUnchecked)).IsNull();
     }
 
-    [Fact]
-    public void Refusal_refuses_another_mod()
+    [Test]
+    public async Task Refusal_refuses_another_mod()
     {
-        Assert.Equal(
-            "The download is the mod fisheries, not botany.",
-            ModInstall.Refusal(Facts("fisheries", "0.2.0"), "botany", "0.2.0", Enabled(), "1.0.0", _noneUnchecked));
+        await Assert.That(ModInstall.Refusal(Facts("fisheries", "0.2.0"), "botany", "0.2.0", Enabled(), "1.0.0", _noneUnchecked)).IsEqualTo("The download is the mod fisheries, not botany.");
     }
 
-    [Fact]
-    public void Refusal_refuses_a_version_other_than_the_tag()
+    [Test]
+    public async Task Refusal_refuses_a_version_other_than_the_tag()
     {
-        Assert.Equal(
-            "The download is version 0.1.9, not 0.2.0.",
-            ModInstall.Refusal(Facts("botany", "0.1.9"), "botany", "0.2.0", Enabled(), "1.0.0", _noneUnchecked));
+        await Assert.That(ModInstall.Refusal(Facts("botany", "0.1.9"), "botany", "0.2.0", Enabled(), "1.0.0", _noneUnchecked)).IsEqualTo("The download is version 0.1.9, not 0.2.0.");
     }
 
-    [Fact]
-    public void Refusal_refuses_a_mod_for_another_game_version()
+    [Test]
+    public async Task Refusal_refuses_a_mod_for_another_game_version()
     {
-        Assert.Equal(
-            "It needs game version >= 2.0.0; this is 1.0.0.",
-            ModInstall.Refusal(Facts("botany", "0.2.0", fitsGame: false), "botany", "0.2.0", Enabled(), "1.0.0", _noneUnchecked));
+        await Assert.That(ModInstall.Refusal(Facts("botany", "0.2.0", fitsGame: false), "botany", "0.2.0", Enabled(), "1.0.0", _noneUnchecked)).IsEqualTo("It needs game version >= 2.0.0; this is 1.0.0.");
     }
 
-    [Fact]
-    public void Refusal_refuses_a_required_mod_that_is_not_enabled()
+    [Test]
+    public async Task Refusal_refuses_a_required_mod_that_is_not_enabled()
     {
-        Assert.Equal(
-            "It requires core-lib >= 1.0.0, which is not installed and enabled.",
-            ModInstall.Refusal(Facts("botany", "0.2.0", requires: [Range("core-lib", "1.0.0")]), "botany", "0.2.0", Enabled(), "1.0.0", _noneUnchecked));
+        await Assert.That(ModInstall.Refusal(Facts("botany", "0.2.0", requires: [Range("core-lib", "1.0.0")]), "botany", "0.2.0", Enabled(), "1.0.0", _noneUnchecked)).IsEqualTo("It requires core-lib >= 1.0.0, which is not installed and enabled.");
     }
 
-    [Fact]
-    public void Refusal_refuses_a_required_mod_at_a_version_it_does_not_accept_and_names_its_unchecked_update()
+    [Test]
+    public async Task Refusal_refuses_a_required_mod_at_a_version_it_does_not_accept_and_names_its_unchecked_update()
     {
         Dictionary<string, ModFacts> enabled = Enabled(Facts("core-lib", "1.0.0"));
         ModFacts update = Facts("botany", "0.2.0", requires: [Range("core-lib", "2.0.0")]);
 
-        Assert.Equal(
-            "It requires core-lib >= 2.0.0; 1.0.0 is installed.",
-            ModInstall.Refusal(update, "botany", "0.2.0", enabled, "1.0.0", _noneUnchecked));
-        Assert.Equal(
-            "It requires core-lib >= 2.0.0; 1.0.0 is installed. Check the update of core-lib too.",
-            ModInstall.Refusal(update, "botany", "0.2.0", enabled, "1.0.0", new HashSet<string> { "core-lib" }));
+        await Assert.That(ModInstall.Refusal(update, "botany", "0.2.0", enabled, "1.0.0", _noneUnchecked)).IsEqualTo("It requires core-lib >= 2.0.0; 1.0.0 is installed.");
+        await Assert.That(ModInstall.Refusal(update, "botany", "0.2.0", enabled, "1.0.0", new HashSet<string> { "core-lib" })).IsEqualTo("It requires core-lib >= 2.0.0; 1.0.0 is installed. Check the update of core-lib too.");
     }
 
-    [Fact]
-    public void Refusal_refuses_a_mod_incompatible_with_an_enabled_mod()
+    [Test]
+    public async Task Refusal_refuses_a_mod_incompatible_with_an_enabled_mod()
     {
-        Assert.Equal(
-            "It is incompatible with rival, which is enabled.",
-            ModInstall.Refusal(Facts("botany", "0.2.0", incompatible: [Range("rival", "0.0.0")]), "botany", "0.2.0", Enabled(Facts("rival", "1.0.0")), "1.0.0", _noneUnchecked));
+        await Assert.That(ModInstall.Refusal(Facts("botany", "0.2.0", incompatible: [Range("rival", "0.0.0")]), "botany", "0.2.0", Enabled(Facts("rival", "1.0.0")), "1.0.0", _noneUnchecked)).IsEqualTo("It is incompatible with rival, which is enabled.");
     }
 
-    [Fact]
-    public void Refusal_refuses_a_version_an_enabled_mod_does_not_accept()
+    [Test]
+    public async Task Refusal_refuses_a_version_an_enabled_mod_does_not_accept()
     {
         Dictionary<string, ModFacts> enabled = Enabled(Facts("botany", "0.1.0"), Facts("garden", "1.0.0", requires: [Range("botany", "0.1.0", "0.2.0")]));
 
-        Assert.Equal(
-            "garden requires botany >= 0.1.0 < 0.2.0.",
-            ModInstall.Refusal(Facts("botany", "0.2.0"), "botany", "0.2.0", enabled, "1.0.0", _noneUnchecked));
+        await Assert.That(ModInstall.Refusal(Facts("botany", "0.2.0"), "botany", "0.2.0", enabled, "1.0.0", _noneUnchecked)).IsEqualTo("garden requires botany >= 0.1.0 < 0.2.0.");
     }
 
-    [Fact]
-    public void Refusal_refuses_a_version_an_enabled_mod_is_incompatible_with()
+    [Test]
+    public async Task Refusal_refuses_a_version_an_enabled_mod_is_incompatible_with()
     {
         Dictionary<string, ModFacts> enabled = Enabled(Facts("rival", "1.0.0", incompatible: [Range("botany", "0.2.0")]));
 
-        Assert.Equal(
-            "rival is enabled and incompatible with this version.",
-            ModInstall.Refusal(Facts("botany", "0.2.0"), "botany", "0.2.0", enabled, "1.0.0", _noneUnchecked));
+        await Assert.That(ModInstall.Refusal(Facts("botany", "0.2.0"), "botany", "0.2.0", enabled, "1.0.0", _noneUnchecked)).IsEqualTo("rival is enabled and incompatible with this version.");
     }
 
-    [Theory]
-    [InlineData(false, false, "https://github.com/o/r", null)]
-    [InlineData(true, true, "https://github.com/o/r", null)]
-    [InlineData(false, false, null, null)]
-    [InlineData(false, true, "https://github.com/o/r", "The update of botany adds code that runs on your computer, which the installed version does not have.")]
-    [InlineData(false, false, "https://github.com/x/r", "The update of botany takes its future updates from https://github.com/x/r and no longer from https://github.com/o/r.")]
-    [InlineData(false, true, "https://github.com/x/r", "The update of botany adds code that runs on your computer, which the installed version does not have, and takes its future updates from https://github.com/x/r and no longer from https://github.com/o/r.")]
-    public void Warning_names_added_code_and_a_changed_update_address(bool hadCode, bool hasCode, string? newAddress, string? warning)
+    [Test]
+    [Arguments(false, false, "https://github.com/o/r", null)]
+    [Arguments(true, true, "https://github.com/o/r", null)]
+    [Arguments(false, false, null, null)]
+    [Arguments(false, true, "https://github.com/o/r", "The update of botany adds code that runs on your computer, which the installed version does not have.")]
+    [Arguments(false, false, "https://github.com/x/r", "The update of botany takes its future updates from https://github.com/x/r and no longer from https://github.com/o/r.")]
+    [Arguments(false, true, "https://github.com/x/r", "The update of botany adds code that runs on your computer, which the installed version does not have, and takes its future updates from https://github.com/x/r and no longer from https://github.com/o/r.")]
+    public async Task Warning_names_added_code_and_a_changed_update_address(bool hadCode, bool hasCode, string? newAddress, string? warning)
     {
-        Assert.Equal(warning, ModInstall.Warning("botany", hadCode, hasCode, "https://github.com/o/r", newAddress));
+        await Assert.That(ModInstall.Warning("botany", hadCode, hasCode, "https://github.com/o/r", newAddress)).IsEqualTo(warning);
     }
 
-    [Theory]
-    [InlineData("0.1.6068.0", "Its code was built for game version 0.1.6068; this is 0.1.6061.")]
-    [InlineData("0.1.6061.0", null)]
-    [InlineData("0.1.6000.0", null)]
-    [InlineData(null, null)]
-    public void CodeRefusal_refuses_code_built_for_a_newer_game(string? builtFor, string? refusal)
+    [Test]
+    [Arguments("0.1.6068.0", "Its code was built for game version 0.1.6068; this is 0.1.6061.")]
+    [Arguments("0.1.6061.0", null)]
+    [Arguments("0.1.6000.0", null)]
+    [Arguments(null, null)]
+    public async Task CodeRefusal_refuses_code_built_for_a_newer_game(string? builtFor, string? refusal)
     {
-        Assert.Equal(refusal, ModInstall.CodeRefusal(builtFor is null ? null : new Version(builtFor), new Version(0, 1, 6061, 0)));
+        await Assert.That(ModInstall.CodeRefusal(builtFor is null ? null : new Version(builtFor), new Version(0, 1, 6061, 0))).IsEqualTo(refusal);
     }
 
-    [Fact]
-    public void ReferencedVersion_reads_the_version_a_dll_references()
+    [Test]
+    public async Task ReferencedVersion_reads_the_version_a_dll_references()
     {
         string dll = typeof(ModInstallTests).Assembly.Location;
         Version expected = typeof(ModInstallTests).Assembly.GetReferencedAssemblies().Single(reference => reference.Name == "System.Runtime").Version!;
 
-        Assert.Equal(expected, ModInstall.ReferencedVersion(dll, "System.Runtime"));
+        await Assert.That(ModInstall.ReferencedVersion(dll, "System.Runtime")).IsEqualTo(expected);
     }
 
-    [Fact]
-    public void ReferencedVersion_is_null_for_a_dll_without_the_reference()
+    [Test]
+    public async Task ReferencedVersion_is_null_for_a_dll_without_the_reference()
     {
-        Assert.Null(ModInstall.ReferencedVersion(typeof(ModInstallTests).Assembly.Location, "NoSuchAssembly"));
+        await Assert.That(ModInstall.ReferencedVersion(typeof(ModInstallTests).Assembly.Location, "NoSuchAssembly")).IsNull();
     }
 
-    [Fact]
-    public void ReferencedVersion_is_null_for_a_file_that_is_not_a_managed_assembly()
+    [Test]
+    public async Task ReferencedVersion_is_null_for_a_file_that_is_not_a_managed_assembly()
     {
         string file = Path.Combine(_folder, "native.dll");
         File.WriteAllText(file, "not an assembly");
 
-        Assert.Null(ModInstall.ReferencedVersion(file));
+        await Assert.That(ModInstall.ReferencedVersion(file)).IsNull();
     }
 
-    [Fact]
-    public void Ordered_puts_a_required_mod_before_the_mod_that_requires_it()
+    [Test]
+    public async Task Ordered_puts_a_required_mod_before_the_mod_that_requires_it()
     {
         Dictionary<string, ModFacts> enabled = Enabled(
             Facts("garden", "1.0.0", requires: [Range("botany", "0.1.0"), Range("tools", "0.1.0")]),
@@ -241,25 +219,25 @@ public sealed class ModInstallTests : IDisposable
             Facts("soil", "0.1.0"),
             Facts("tools", "0.1.0"));
 
-        Assert.Equal(["soil", "botany", "garden", "fish"], ModInstall.Ordered(["garden", "botany", "fish", "soil"], enabled));
+        await Assert.That(ModInstall.Ordered(["garden", "botany", "fish", "soil"], enabled)).IsEquivalentTo(["soil", "botany", "garden", "fish"], CollectionOrdering.Matching);
     }
 
-    [Fact]
-    public void Apply_swaps_a_ready_mod_into_its_folder()
+    [Test]
+    public async Task Apply_swaps_a_ready_mod_into_its_folder()
     {
         string target = InstalledMod("Botany", "0.1.0");
         Stage("botany", "0.2.0", target);
 
         ModInstall.Apply(Updates, Mods, _ => { }, message => Assert.Fail(message));
 
-        Assert.Contains("0.2.0", File.ReadAllText(Path.Combine(target, "mod.toml")));
-        Assert.False(File.Exists(Path.Combine(target, "old.txt")));
-        Assert.False(Directory.Exists(Updates));
-        Assert.Equal([target], Directory.GetDirectories(Mods));
+        await Assert.That(File.ReadAllText(Path.Combine(target, "mod.toml"))).Contains("0.2.0");
+        await Assert.That(File.Exists(Path.Combine(target, "old.txt"))).IsFalse();
+        await Assert.That(Directory.Exists(Updates)).IsFalse();
+        await Assert.That(Directory.GetDirectories(Mods)).IsEquivalentTo([target], CollectionOrdering.Matching);
     }
 
-    [Fact]
-    public void Apply_leaves_the_mod_settings_and_data_folder_alone()
+    [Test]
+    public async Task Apply_leaves_the_mod_settings_and_data_folder_alone()
     {
         string target = InstalledMod("Botany", "0.1.0");
         string root = Path.GetDirectoryName(Updates)!;
@@ -273,12 +251,12 @@ public sealed class ModInstallTests : IDisposable
 
         ModInstall.Apply(Updates, Mods, _ => { }, message => Assert.Fail(message));
 
-        Assert.Equal("{\"on\":false}", File.ReadAllText(settings));
-        Assert.Equal("saved", File.ReadAllText(data));
+        await Assert.That(File.ReadAllText(settings)).IsEqualTo("{\"on\":false}");
+        await Assert.That(File.ReadAllText(data)).IsEqualTo("saved");
     }
 
-    [Fact]
-    public void Apply_puts_the_installed_mod_back_when_the_staged_folder_cannot_be_moved()
+    [Test]
+    public async Task Apply_puts_the_installed_mod_back_when_the_staged_folder_cannot_be_moved()
     {
         string target = InstalledMod("Botany", "0.1.0");
         string stage = Stage("botany", "0.2.0", target);
@@ -290,13 +268,13 @@ public sealed class ModInstallTests : IDisposable
         }
 
         // A second warning says the still locked staging folder could not be cleared.
-        Assert.StartsWith("botany was not updated and stays as installed", warnings[0]);
-        Assert.Contains("0.1.0", File.ReadAllText(Path.Combine(target, "mod.toml")));
-        Assert.True(File.Exists(Path.Combine(target, "old.txt")));
+        await Assert.That(warnings[0]).StartsWith("botany was not updated and stays as installed");
+        await Assert.That(File.ReadAllText(Path.Combine(target, "mod.toml"))).Contains("0.1.0");
+        await Assert.That(File.Exists(Path.Combine(target, "old.txt"))).IsTrue();
     }
 
-    [Fact]
-    public void Apply_refuses_a_target_outside_the_Mods_folder()
+    [Test]
+    public async Task Apply_refuses_a_target_outside_the_Mods_folder()
     {
         string outside = Directory.CreateDirectory(Path.Combine(_folder, "Elsewhere")).FullName;
         File.WriteAllText(Path.Combine(outside, "keep.txt"), "kept");
@@ -305,13 +283,13 @@ public sealed class ModInstallTests : IDisposable
 
         ModInstall.Apply(Updates, Mods, _ => { }, warnings.Add);
 
-        Assert.Single(warnings);
-        Assert.Equal(["keep.txt"], Directory.GetFiles(outside).Select(Path.GetFileName));
-        Assert.False(Directory.Exists(Updates));
+        await Assert.That(warnings).HasSingleItem();
+        await Assert.That(Directory.GetFiles(outside).Select(file => Path.GetFileName(file))).IsEquivalentTo(["keep.txt"], CollectionOrdering.Matching);
+        await Assert.That(Directory.Exists(Updates)).IsFalse();
     }
 
-    [Fact]
-    public void Apply_clears_what_is_staged_but_not_ready()
+    [Test]
+    public async Task Apply_clears_what_is_staged_but_not_ready()
     {
         string target = InstalledMod("Botany", "0.1.0");
         Directory.CreateDirectory(Path.Combine(Updates, "botany"));
@@ -319,8 +297,8 @@ public sealed class ModInstallTests : IDisposable
 
         ModInstall.Apply(Updates, Mods, _ => { }, message => Assert.Fail(message));
 
-        Assert.False(Directory.Exists(Updates));
-        Assert.Contains("0.1.0", File.ReadAllText(Path.Combine(target, "mod.toml")));
+        await Assert.That(Directory.Exists(Updates)).IsFalse();
+        await Assert.That(File.ReadAllText(Path.Combine(target, "mod.toml"))).Contains("0.1.0");
     }
 
     private static ModFacts Facts(string id, string version, bool fitsGame = true, ModRequirement[]? requires = null, ModRequirement[]? incompatible = null) =>

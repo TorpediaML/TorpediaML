@@ -8,22 +8,27 @@ public sealed class ModUpdatesTests : IDisposable
 
     public void Dispose() => Directory.Delete(_modsRoot, true);
 
-    [Theory]
-    [InlineData("version = \"0.1.0\"\n\n[torpediaml]\nupdate = \"https://github.com/o/r\"\n", "0.1.0", "https://github.com/o/r")]
-    [InlineData("version = '0.1.0' # note\r\n[torpediaml] # ours\r\nupdate = 'https://github.com/o/r'\r\n", "0.1.0", "https://github.com/o/r")]
-    [InlineData("id = \"m\"\nversion = \"0.1.0\"\n", "0.1.0", null)]
-    [InlineData("version = \"0.1.0\"\nupdate = \"https://github.com/o/r\"\n", "0.1.0", null)]
-    [InlineData("version = \"0.1.0\"\n[other]\nupdate = \"https://github.com/o/r\"\n", "0.1.0", null)]
-    [InlineData("version = \"0.1.0\"\n[[torpediaml]]\nupdate = \"https://github.com/o/r\"\n", "0.1.0", null)]
-    [InlineData("[torpediaml]\nversion = \"0.1.0\"\nupdate = \"https://github.com/o/r\"\n", null, "https://github.com/o/r")]
-    [InlineData("version = \"0.1.0\"\n[torpediaml]\nupdate = \"https://github.com/o/\\u0072\"\n", "0.1.0", null)]
-    public void ReadToml_reads_the_version_and_the_update_key_of_the_torpediaml_table(string toml, string? version, string? update)
+    [Test]
+    [Arguments("version = \"0.1.0\"\n\n[torpediaml]\nupdate = \"https://github.com/o/r\"\n", "0.1.0", "https://github.com/o/r")]
+    [Arguments("version = '0.1.0' # note\r\n[torpediaml] # ours\r\nupdate = 'https://github.com/o/r'\r\n", "0.1.0", "https://github.com/o/r")]
+    [Arguments("id = \"m\"\nversion = \"0.1.0\"\n", "0.1.0", null)]
+    [Arguments("version = \"0.1.0\"\nupdate = \"https://github.com/o/r\"\n", "0.1.0", null)]
+    [Arguments("version = \"0.1.0\"\n[other]\nupdate = \"https://github.com/o/r\"\n", "0.1.0", null)]
+    [Arguments("version = \"0.1.0\"\n[[torpediaml]]\nupdate = \"https://github.com/o/r\"\n", "0.1.0", null)]
+    [Arguments("[torpediaml]\nversion = \"0.1.0\"\nupdate = \"https://github.com/o/r\"\n", null, "https://github.com/o/r")]
+    [Arguments("version = \"0.1.0\"\n[torpediaml]\nupdate = \"https://github.com/o/\\u0072\"\n", "0.1.0", null)]
+    [Arguments("version = \"0.1.0\"\n[torpediaml]\nupdate = \"https://github.com/o/r\"\npreview = 2 # second\n", "0.1.0-preview.2", "https://github.com/o/r")]
+    [Arguments("version = \"0.1.0\"\n[torpediaml]\npreview = \"2\"\n", "0.1.0", null)]
+    [Arguments("version = \"0.1.0\"\npreview = 2\n", "0.1.0", null)]
+    [Arguments("version = 1\n[torpediaml]\npreview = 2\n", null, null)]
+    [Arguments("[torpediaml]\npreview = 2\nupdate = 3\n", null, null)]
+    public async Task ReadToml_reads_the_version_and_the_update_key_of_the_torpediaml_table(string toml, string? version, string? update)
     {
-        Assert.Equal((version, update), ModUpdates.ReadToml(toml));
+        await Assert.That(ModUpdates.ReadToml(toml)).IsEqualTo((version, update));
     }
 
-    [Fact]
-    public void Find_returns_enabled_mods_with_an_update_address_in_manifest_order()
+    [Test]
+    public async Task Find_returns_enabled_mods_with_an_update_address_in_manifest_order()
     {
         Dictionary<string, string> folders = new()
         {
@@ -41,12 +46,10 @@ public sealed class ModUpdatesTests : IDisposable
 
         List<UpdatableMod> mods = ModUpdates.Find(manifest, folders);
 
-        Assert.Equal(
-            [new UpdatableMod("beta", "0.1.0", "https://github.com/owner/beta"), new UpdatableMod("alpha", "0.1.0", "https://github.com/owner/alpha")],
-            mods);
+        await Assert.That(mods).IsEquivalentTo([new UpdatableMod("beta", "0.1.0", "https://github.com/owner/beta"), new UpdatableMod("alpha", "0.1.0", "https://github.com/owner/alpha")], CollectionOrdering.Matching);
     }
 
-    [Fact]
+    [Test]
     public async Task Check_lists_only_mods_whose_latest_tag_is_a_newer_version()
     {
         FakeSource source = new(new()
@@ -62,18 +65,29 @@ public sealed class ModUpdatesTests : IDisposable
 
         ConcurrentQueue<string> log = new();
 
-        List<ModUpdate> updates = await ModUpdates.Check(mods, [source], log.Enqueue);
+        List<ModUpdate> updates = await ModUpdates.Check(mods, [source], log.Enqueue, preview: false);
 
-        Assert.Equal(
-            [new ModUpdate("newer", "0.1.0", "0.2.0", "release:test:newer@0.2.0", "download:test:newer@0.2.0/newer", "test:newer")],
-            updates);
-        Assert.Equal(3, log.Count);
-        Assert.Contains("text: latest release tag latest is not MAJOR.MINOR.PATCH, so it is ignored", log);
-        Assert.Contains("prefixed: latest release tag v0.2.0 is not MAJOR.MINOR.PATCH, so it is ignored", log);
-        Assert.Contains(log, line => line.StartsWith("none: no release found", StringComparison.Ordinal));
+        await Assert.That(updates).IsEquivalentTo([new ModUpdate("newer", "0.1.0", "0.2.0", "release:test:newer@0.2.0", "download:test:newer@0.2.0/newer", "test:newer")], CollectionOrdering.Matching);
+        await Assert.That(log.Count).IsEqualTo(3);
+        await Assert.That(log).Contains("text: latest release tag latest is not MAJOR.MINOR.PATCH, so it is ignored");
+        await Assert.That(log).Contains("prefixed: latest release tag v0.2.0 is not MAJOR.MINOR.PATCH, so it is ignored");
+        await Assert.That(log).Contains(line => line.StartsWith("none: no release found", StringComparison.Ordinal));
     }
 
-    [Fact]
+    [Test]
+    public async Task Check_offers_a_preview_only_with_previews_on_and_a_go_back_from_a_preview_with_them_off()
+    {
+        FakeSource source = new(new() { ["test:ahead"] = "0.2.0-preview.1", ["test:back"] = "0.1.0" });
+        UpdatableMod[] mods = [new("ahead", "0.1.0", "test:ahead"), new("back", "0.2.0-preview.1", "test:back")];
+
+        List<ModUpdate> off = await ModUpdates.Check(mods, [source], _ => { }, preview: false);
+        List<ModUpdate> on = await ModUpdates.Check(mods, [source], _ => { }, preview: true);
+
+        await Assert.That(off.Select(update => (update.Id, update.GoBack))).IsEquivalentTo([("back", true)], CollectionOrdering.Matching);
+        await Assert.That(on.Select(update => (update.Id, update.GoBack))).IsEquivalentTo([("ahead", false)], CollectionOrdering.Matching);
+    }
+
+    [Test]
     public async Task Check_leaves_out_a_failing_host_and_never_requests_an_address_no_source_accepts()
     {
         FakeSource source = new(new() { ["test:good"] = "0.2.0" });
@@ -86,47 +100,45 @@ public sealed class ModUpdatesTests : IDisposable
         ];
         ConcurrentQueue<string> log = new();
 
-        List<ModUpdate> updates = await ModUpdates.Check(mods, [source], log.Enqueue);
+        List<ModUpdate> updates = await ModUpdates.Check(mods, [source], log.Enqueue, preview: false);
 
-        Assert.Equal(["good"], updates.Select(update => update.Id));
-        Assert.Equal(["test:broken", "test:good"], source.Requested.Order());
-        Assert.Equal(3, log.Count);
-        Assert.Contains(log, line => line.StartsWith("broken: update check failed", StringComparison.Ordinal));
-        Assert.Contains(log, line => line.StartsWith("elsewhere:", StringComparison.Ordinal));
-        Assert.Contains(log, line => line.StartsWith("badversion:", StringComparison.Ordinal));
+        await Assert.That(updates.Select(update => update.Id)).IsEquivalentTo(["good"], CollectionOrdering.Matching);
+        await Assert.That(source.Requested.Order()).IsEquivalentTo(["test:broken", "test:good"], CollectionOrdering.Matching);
+        await Assert.That(log.Count).IsEqualTo(3);
+        await Assert.That(log).Contains(line => line.StartsWith("broken: update check failed", StringComparison.Ordinal));
+        await Assert.That(log).Contains(line => line.StartsWith("elsewhere:", StringComparison.Ordinal));
+        await Assert.That(log).Contains(line => line.StartsWith("badversion:", StringComparison.Ordinal));
     }
 
-    [Theory]
-    [InlineData("https://github.com/TorpediaML/TorpediaML", true)]
-    [InlineData("https://github.com/owner-1/repo_name.x", true)]
-    [InlineData("http://github.com/owner/repo", false)]
-    [InlineData("https://gitlab.com/owner/repo", false)]
-    [InlineData("https://github.com.evil.example/owner/repo", false)]
-    [InlineData("https://github.com/owner", false)]
-    [InlineData("https://github.com/owner/repo/", false)]
-    [InlineData("https://github.com/owner/repo/releases", false)]
-    [InlineData("https://github.com/owner/repo?tab=releases", false)]
-    [InlineData("https://github.com/owner/repo#readme", false)]
-    [InlineData("https://github.com/owner/..", false)]
-    [InlineData("https://github.com/owner/repo\n", false)]
-    [InlineData("", false)]
-    public void GitHubSource_accepts_only_an_exact_repository_address(string address, bool accepted)
+    [Test]
+    [Arguments("https://github.com/TorpediaML/TorpediaML", true)]
+    [Arguments("https://github.com/owner-1/repo_name.x", true)]
+    [Arguments("http://github.com/owner/repo", false)]
+    [Arguments("https://gitlab.com/owner/repo", false)]
+    [Arguments("https://github.com.evil.example/owner/repo", false)]
+    [Arguments("https://github.com/owner", false)]
+    [Arguments("https://github.com/owner/repo/", false)]
+    [Arguments("https://github.com/owner/repo/releases", false)]
+    [Arguments("https://github.com/owner/repo?tab=releases", false)]
+    [Arguments("https://github.com/owner/repo#readme", false)]
+    [Arguments("https://github.com/owner/..", false)]
+    [Arguments("https://github.com/owner/repo\n", false)]
+    [Arguments("", false)]
+    public async Task GitHubSource_accepts_only_an_exact_repository_address(string address, bool accepted)
     {
-        Assert.Equal(accepted, new GitHubSource().Accepts(address));
+        await Assert.That(new GitHubSource().Accepts(address)).IsEqualTo(accepted);
     }
 
-    [Fact]
-    public void GitHubSource_builds_the_release_page_from_the_repository_and_tag()
+    [Test]
+    public async Task GitHubSource_builds_the_release_page_from_the_repository_and_tag()
     {
-        Assert.Equal("https://github.com/owner/repo/releases/tag/0.2.0", new GitHubSource().ReleaseUrl("https://github.com/owner/repo", "0.2.0"));
+        await Assert.That(new GitHubSource().ReleaseUrl("https://github.com/owner/repo", "0.2.0")).IsEqualTo("https://github.com/owner/repo/releases/tag/0.2.0");
     }
 
-    [Fact]
-    public void GitHubSource_builds_the_download_from_the_repository_mod_id_and_tag()
+    [Test]
+    public async Task GitHubSource_builds_the_download_from_the_repository_mod_id_and_tag()
     {
-        Assert.Equal(
-            "https://github.com/owner/repo/releases/download/0.2.0/botany-0.2.0.zip",
-            new GitHubSource().DownloadUrl("https://github.com/owner/repo", "botany", "0.2.0"));
+        await Assert.That(new GitHubSource().DownloadUrl("https://github.com/owner/repo", "botany", "0.2.0")).IsEqualTo("https://github.com/owner/repo/releases/download/0.2.0/botany-0.2.0.zip");
     }
 
     /// <summary>
@@ -153,7 +165,7 @@ public sealed class ModUpdatesTests : IDisposable
 
         public bool Accepts(string address) => address.StartsWith("test:", StringComparison.Ordinal);
 
-        public async Task<string?> LatestTag(string address)
+        public async Task<string?> LatestTag(string address, bool preview)
         {
             Requested.Enqueue(address);
             await Task.Yield();

@@ -31,7 +31,7 @@ internal static class Loader
     {
         Assembly game = Assembly.Load(new AssemblyName("Torpedia"));
         string? gameVersion = game.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
-        LogFile.Start($"TorpediaML {typeof(Loader).Assembly.GetName().Version?.ToString(3)} on Torpedia {gameVersion}");
+        LogFile.Start($"TorpediaML {Updater.Current} on Torpedia {gameVersion}");
         SettingsManager.Start(game);
         // Before the game scans its mods, and before any mod file is loaded and locked.
         ModInstall.Apply(ModInstall.UpdatesRoot, SettingsManager.ModsFolder, message => LogFile.Write(message), message => LogFile.Warn(message));

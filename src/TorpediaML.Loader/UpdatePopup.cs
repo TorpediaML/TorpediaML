@@ -14,6 +14,7 @@ internal sealed class UpdatePopup : Popup
     private enum State
     {
         Available,
+        GoBack,
         Downloading,
         Ready,
         Failed,
@@ -33,8 +34,13 @@ internal sealed class UpdatePopup : Popup
 
     private static readonly GameString _okay = GameString.GetOrCreate("TorpediaML.Update.Okay", "OK");
 
+    private static readonly GameString _goBack = GameString.GetOrCreate("TorpediaML.Update.GoBack", "Go back");
+
     // The button indices in OnFooterClicked follow these arrays.
     private static readonly GameString[] _availableFooter = [_viewRelease, _skip, _later, _update];
+
+    // A go-back has no Skip: each check offers it again until it is accepted.
+    private static readonly GameString[] _goBackFooter = [_viewRelease, _later, _goBack];
 
     private static readonly GameString[] _downloadingFooter = [_cancel];
 
@@ -56,6 +62,7 @@ internal sealed class UpdatePopup : Popup
         : base("TorpediaML update")
     {
         _release = release;
+        _state = Updater.ParseTag(release.Tag, preview: true) < Updater.Current ? State.GoBack : State.Available;
     }
 
     protected override bool ReadingBody => true;
@@ -63,6 +70,7 @@ internal sealed class UpdatePopup : Popup
     protected override GameString[] FooterLabels => _state switch
     {
         State.Available => _availableFooter,
+        State.GoBack => _goBackFooter,
         State.Downloading => _downloadingFooter,
         State.Ready => _readyFooter,
         _ => _failedFooter,
@@ -70,14 +78,15 @@ internal sealed class UpdatePopup : Popup
 
     private string Message => _state switch
     {
-        State.Available => $"TorpediaML {_release.Tag} is available. You have {Updater.Current.ToString(3)}."
+        State.Available => $"TorpediaML {_release.Tag} is available. You have {Updater.Current}."
             + (_release.Notes is null ? " See the release page for the changes." : ""),
+        State.GoBack => $"You have the preview TorpediaML {Updater.Current} and preview versions are off. Go back to {_release.Tag}, the latest release?",
         State.Downloading => $"Downloading {_percent}%",
         State.Ready => "The update is ready. Restart the game to finish.",
         _ => _failure,
     };
 
-    private bool ShowsNotes => _state == State.Available && _release.Notes is not null;
+    private bool ShowsNotes => (_state is State.Available or State.GoBack) && _release.Notes is not null;
 
     private static float NotesHeight => 300f * UiMetrics.UiScale;
 
@@ -106,13 +115,13 @@ internal sealed class UpdatePopup : Popup
     {
         switch (_state, index)
         {
-            case (State.Available or State.Failed, 0):
+            case (State.Available or State.GoBack or State.Failed, 0):
                 Updater.OpenInBrowser(Updater.ReleaseUrl(_release.Tag));
                 break;
             case (State.Available, 1):
                 Close(() => Updater.Skip(_release.Tag));
                 break;
-            case (State.Available, 3):
+            case (State.Available, 3) or (State.GoBack, 2):
                 Download();
                 break;
             case (State.Downloading, 0):

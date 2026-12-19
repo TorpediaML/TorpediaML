@@ -6,6 +6,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using System.Xml.Linq;
 using HarmonyLib;
 
 namespace TorpediaML;
@@ -14,6 +15,24 @@ namespace TorpediaML;
 /// A TorpediaML release on GitHub. <see cref="Notes"/> is null when GitHub gave none.
 /// </summary>
 internal sealed record Release(string Tag, string? Notes);
+
+/// <summary>
+/// The version of a TorpediaML or mod release: MAJOR.MINOR.PATCH and, for a preview, the N of its -preview.N tag. A
+/// preview comes before the release with the same three numbers.
+/// </summary>
+internal readonly record struct ReleaseVersion(int Major, int Minor, int Patch, int? Preview) : IComparable<ReleaseVersion>
+{
+    public bool IsPreview => Preview is not null;
+
+    public int CompareTo(ReleaseVersion other) =>
+        (Major, Minor, Patch, Preview ?? int.MaxValue).CompareTo((other.Major, other.Minor, other.Patch, other.Preview ?? int.MaxValue));
+
+    public override string ToString() => Preview is int preview ? $"{Major}.{Minor}.{Patch}-preview.{preview}" : $"{Major}.{Minor}.{Patch}";
+
+    public static bool operator <(ReleaseVersion left, ReleaseVersion right) => left.CompareTo(right) < 0;
+
+    public static bool operator >(ReleaseVersion left, ReleaseVersion right) => left.CompareTo(right) > 0;
+}
 
 /// <summary>
 /// Looks for a newer TorpediaML on GitHub Releases in the background and offers it in the game's UI. An accepted update
@@ -36,22 +55,21 @@ internal static partial class Updater
     // A release found by the background check, waiting for the game's main thread to show it.
     private static Release? _pending;
 
-    public static Version Current { get; } = typeof(Updater).Assembly.GetName().Version ?? new Version(0, 0, 0);
+    // The informational version, as the assembly version drops a preview's -preview.N. The build appends +<commit>.
+    public static ReleaseVersion Current { get; } = ParseTag(
+        typeof(Updater).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "",
+        preview: true) ?? new ReleaseVersion(0, 0, 0, null);
 
     public static string StageDirectory => Path.Combine(_folder, "update");
 
     /// <summary>
     /// Hooks the game's popup drawing, which also shows the mod update popup, and starts the check on a background
-    /// thread. Returns at once.
+    /// thread. Returns at once. Changing <see cref="SettingsManager.PreviewUpdates"/> runs the check again, even when
+    /// the check at start is off.
     /// </summary>
     public static void Start()
     {
         bool checkOwn = SettingsManager.CheckForUpdates.Value;
-        if (!checkOwn && !SettingsManager.CheckForModUpdates.Value)
-        {
-            LogFile.Write("update checks are off in Settings > TorpediaML");
-            return;
-        }
         bool popup = true;
         try
         {
@@ -64,6 +82,7 @@ internal static partial class Updater
             LogFile.Warn("the update popup is unavailable, a message box is used instead: " + e.Message);
             popup = false;
         }
+        SettingsManager.PreviewUpdates.Changed += _ => Task.Run(() => Check(popup));
         if (checkOwn)
         {
             Task.Run(() => Check(popup));
@@ -77,19 +96,59 @@ internal static partial class Updater
     public static string ReleaseUrl(string tag) => $"{ReleasesUrl}/tag/{tag}";
 
     /// <summary>
-    /// Returns the tag as a version when it is exactly MAJOR.MINOR.PATCH, otherwise null.
+    /// Returns the tag as a version when it is exactly MAJOR.MINOR.PATCH or, when <paramref name="preview"/> is true,
+    /// MAJOR.MINOR.PATCH-preview.N. Otherwise null.
     /// </summary>
-    internal static Version? ParseTag(string tag) =>
-        TagPattern().IsMatch(tag) && Version.TryParse(tag, out Version? version) ? version : null;
+    internal static ReleaseVersion? ParseTag(string tag, bool preview = false)
+    {
+        Match match = TagPattern().Match(tag);
+        if (!match.Success || (match.Groups[4].Success && !preview)
+            || !int.TryParse(match.Groups[1].ValueSpan, out int major)
+            || !int.TryParse(match.Groups[2].ValueSpan, out int minor)
+            || !int.TryParse(match.Groups[3].ValueSpan, out int patch))
+        {
+            return null;
+        }
+        if (!match.Groups[4].Success)
+        {
+            return new ReleaseVersion(major, minor, patch, null);
+        }
+        return int.TryParse(match.Groups[4].ValueSpan, out int number) ? new ReleaseVersion(major, minor, patch, number) : null;
+    }
 
     /// <summary>
-    /// True when <paramref name="tag"/> is a version above <paramref name="current"/>, compared on three parts, and is not
-    /// the version the player chose to skip.
+    /// True when the check offers <paramref name="tag"/>: a version above <paramref name="current"/> that is not the
+    /// version the player chose to skip, a preview only when <paramref name="preview"/> is on. With previews off and a
+    /// preview installed, a lower release is offered too, skipped or not, so the player can go back to it.
     /// </summary>
-    internal static bool IsNewer(string tag, Version current, string? skipped) =>
-        ParseTag(tag) is Version version
-        && version > new Version(current.Major, current.Minor, Math.Max(current.Build, 0))
-        && tag != skipped;
+    internal static bool Offers(string tag, ReleaseVersion current, bool preview, string? skipped) =>
+        ParseTag(tag, preview) is ReleaseVersion version
+        && ((version > current && tag != skipped) || (!preview && current.IsPreview && version < current));
+
+    /// <summary>
+    /// Reads the highest tag that is a version, previews included, from a GitHub releases.atom feed. Returns null when
+    /// the feed names none.
+    /// </summary>
+    internal static string? HighestTag(string atom)
+    {
+        XNamespace ns = "http://www.w3.org/2005/Atom";
+        return XDocument.Parse(atom).Root?.Elements(ns + "entry")
+            .Select(entry => Uri.TryCreate((string?)entry.Element(ns + "link")?.Attribute("href"), UriKind.RelativeOrAbsolute, out Uri? link)
+                ? TagFromLocation(link)
+                : null)
+            .Where(tag => tag is not null && ParseTag(tag, preview: true) is not null)
+            .MaxBy(tag => ParseTag(tag!, preview: true));
+    }
+
+    /// <summary>
+    /// The highest tag among the recent releases and previews at <paramref name="releasesUrl"/>, a repository's
+    /// releases page. Its feed needs no API call and lists previews, which the latest release page skips.
+    /// </summary>
+    internal static async Task<string?> FromFeed(string releasesUrl)
+    {
+        using HttpClient http = CreateClient(redirects: true, CheckTimeout);
+        return HighestTag(await http.GetStringAsync(releasesUrl + ".atom"));
+    }
 
     /// <summary>
     /// Reads the tag and notes from a GitHub API reply for a release. Returns null when the reply has no tag.
@@ -318,11 +377,14 @@ internal static partial class Updater
     {
         try
         {
-            Release? latest = await FromApi() ?? await FromRedirect();
+            bool preview = SettingsManager.PreviewUpdates.Value;
+            Release? latest = preview
+                ? await FromFeed(ReleasesUrl) is string tag ? new Release(tag, null) : null
+                : await FromApi() ?? await FromRedirect();
             string skipped = SettingsManager.SkippedVersion.Value;
-            if (latest is null || !IsNewer(latest.Tag, Current, skipped))
+            if (latest is null || !Offers(latest.Tag, Current, preview, skipped))
             {
-                LogFile.Write($"no update offered: latest release is {latest?.Tag ?? "unknown"}, skipped version is {(skipped.Length == 0 ? "none" : skipped)}");
+                LogFile.Write($"no update offered: latest {(preview ? "release or preview" : "release")} is {latest?.Tag ?? "unknown"}, skipped version is {(skipped.Length == 0 ? "none" : skipped)}");
                 return;
             }
             LogFile.Write($"TorpediaML {latest.Tag} is available");
@@ -416,13 +478,16 @@ internal static partial class Updater
         }
         new Thread(() => MessageBoxW(
             0,
-            $"TorpediaML {release.Tag} is available. You have {Current.ToString(3)}.\n\nDownload it from {ReleaseUrl(release.Tag)}",
+            (ParseTag(release.Tag, preview: true) < Current
+                ? $"You have the preview TorpediaML {Current} and preview versions are off. The latest release is {release.Tag}."
+                : $"TorpediaML {release.Tag} is available. You have {Current}.")
+                + $"\n\nDownload it from {ReleaseUrl(release.Tag)}",
             "TorpediaML",
             0x40 | 0x40000))
         { IsBackground = true }.Start();
     }
 
-    [GeneratedRegex("^[0-9]+\\.[0-9]+\\.[0-9]+\\z")]
+    [GeneratedRegex("^([0-9]+)\\.([0-9]+)\\.([0-9]+)(?:-preview\\.([0-9]+))?\\z")]
     private static partial Regex TagPattern();
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
