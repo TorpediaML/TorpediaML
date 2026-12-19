@@ -45,9 +45,9 @@ internal static partial class Updater
     /// </summary>
     public static void Start()
     {
-        if (File.Exists(Path.Combine(_folder, "no-update")))
+        if (!SettingsManager.CheckForUpdates.Value)
         {
-            LogFile.Write("update check is off: TorpediaML\\no-update exists");
+            LogFile.Write("update check is off in Settings > TorpediaML");
             return;
         }
         bool popup = true;
@@ -289,7 +289,7 @@ internal static partial class Updater
 
     public static void Skip(string tag)
     {
-        File.WriteAllText(Path.Combine(_folder, "skipped-version"), tag);
+        SettingsManager.SkippedVersion.Value = tag;
         LogFile.Write($"TorpediaML {tag} will not be offered again");
     }
 
@@ -310,11 +310,10 @@ internal static partial class Updater
         try
         {
             Release? latest = await FromApi() ?? await FromRedirect();
-            string skippedPath = Path.Combine(_folder, "skipped-version");
-            string? skipped = File.Exists(skippedPath) ? File.ReadAllText(skippedPath).Trim() : null;
+            string skipped = SettingsManager.SkippedVersion.Value;
             if (latest is null || !IsNewer(latest.Tag, Current, skipped))
             {
-                LogFile.Write($"no update offered: latest release is {latest?.Tag ?? "unknown"}, skipped version is {skipped ?? "none"}");
+                LogFile.Write($"no update offered: latest release is {latest?.Tag ?? "unknown"}, skipped version is {(skipped.Length == 0 ? "none" : skipped)}");
                 return;
             }
             LogFile.Write($"TorpediaML {latest.Tag} is available");

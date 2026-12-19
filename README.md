@@ -67,12 +67,24 @@ it while you wait, then Restart now closes the game and starts it again with the
 step applies the update the next time you start `TorpediaML.exe` (`TorpediaML.sh` on Linux). Skip this version stops the popup until a newer
 release comes out.
 
-The check asks GitHub for the latest release and sends nothing about you or your game. To turn it off, create an
-empty file named `no-update` in the inner `TorpediaML` folder, next to `TorpediaML.Loader.dll`.
+The check asks GitHub for the latest release and sends nothing about you or your game. To turn it off, open Settings >
+TorpediaML in the game and turn off "Check for TorpediaML updates", then press Apply. It takes effect at the next start. A
+`no-update` file in the inner `TorpediaML` folder, which older versions read, turns the check off at the next start
+and is then removed.
+
+### Mod settings
+
+The game's Settings window, from the main menu or in a running game, has two more tabs: TorpediaML, with
+TorpediaML's own settings, and Mod settings, where you pick an enabled code mod from the drop-down to see its
+settings. The drop-down lists mods by name and has a search box. As with the game's own settings, Apply saves your changes, Default resets the settings shown to the mod's
+defaults (press Apply to keep them), Discard puts back what is saved, and closing the window with changes not
+applied asks first. TorpediaML keeps the values, and each mod's own files, in `Config\TorpediaML` in the folder that
+holds the `Mods` folder, usually `Documents\My Games\Torpedia\Config\TorpediaML`.
 
 ### Uninstall
 
-Delete the `TorpediaML` folder next to the game folder.
+Delete the `TorpediaML` folder next to the game folder. Settings in `Config\TorpediaML` are left in place; delete
+that folder too to remove them.
 
 ### Logs
 

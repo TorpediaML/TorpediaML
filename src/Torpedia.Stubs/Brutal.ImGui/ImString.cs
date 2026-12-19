@@ -1,3 +1,5 @@
+using System;
+
 namespace Brutal.ImGuiApi;
 
 /// <summary>
@@ -6,4 +8,6 @@ namespace Brutal.ImGuiApi;
 public ref struct ImString
 {
     public static implicit operator ImString(string value) => throw null!;
+
+    public readonly ReadOnlySpan<byte> AsSpan() => throw null!;
 }

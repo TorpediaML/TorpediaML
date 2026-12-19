@@ -32,6 +32,7 @@ internal static class Loader
         Assembly game = Assembly.Load(new AssemblyName("Torpedia"));
         string? gameVersion = game.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
         LogFile.Start($"TorpediaML {typeof(Loader).Assembly.GetName().Version?.ToString(3)} on Torpedia {gameVersion}");
+        SettingsManager.Start(game);
 
         // Harmony and mod dependencies are not on the game's probing path. This must be in place before any method
         // that touches a Harmony type is compiled, so those live in separate NoInlining methods.
@@ -47,8 +48,25 @@ internal static class Loader
         }
         finally
         {
+            StartSettingsTabs();
             // Also after a failed patch, so a loader broken by a game update can still offer its fix.
             StartUpdater();
+        }
+    }
+
+    // Separate and guarded so that a game without the expected tab row only goes without the two Settings tabs. The
+    // buttons need the tabs, as only the tabs hold edits.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void StartSettingsTabs()
+    {
+        try
+        {
+            ModSettingsTabs.Install();
+            ModSettingsTabs.InstallButtons();
+        }
+        catch (Exception e)
+        {
+            LogFile.Error("the TorpediaML and Mod settings tabs are unavailable: " + e.Message);
         }
     }
 
@@ -162,10 +180,13 @@ internal static class Loader
 
         object? scan = AccessTools.Method("Torpedia.ModSystem.ContentLibrary:ScanUserMods").Invoke(null, [modsRoot]);
         Dictionary<string, string> folders = new(StringComparer.Ordinal);
+        Dictionary<string, string> names = new(StringComparer.Ordinal);
         foreach (object mod in (IEnumerable)Traverse.Create(scan).Field("Valid").GetValue())
         {
             Traverse traverse = Traverse.Create(mod);
-            folders[traverse.Field<string>("Id").Value] = traverse.Field<string>("DirectoryPath").Value;
+            string id = traverse.Field<string>("Id").Value;
+            folders[id] = traverse.Field<string>("DirectoryPath").Value;
+            names[id] = traverse.Field<string>("Name").Value;
         }
 
         List<CodeMod> mods = ModDiscovery.Find(entries, folders);
@@ -173,13 +194,13 @@ internal static class Loader
         ModdedMark.Write(mods.ConvertAll(mod => mod.Id));
         foreach (CodeMod mod in mods)
         {
-            Load(mod);
+            Load(mod, names[mod.Id] is { Length: > 0 } name ? name : mod.Id);
         }
     }
 
     // Creates and calls every public ITorpediaMod class in the mod's DLLs. A failure is logged and ends the loading of
     // this mod only.
-    private static void Load(CodeMod mod)
+    private static void Load(CodeMod mod, string name)
     {
         lock (_probeDirectories)
         {
@@ -187,7 +208,7 @@ internal static class Loader
         }
         try
         {
-            ModContext context = new(mod.Id, mod.Directory);
+            ModContext context = new(mod.Id, name, mod.Directory);
             foreach (string dll in mod.Dlls)
             {
                 Assembly assembly = AssemblyLoadContext.Default.LoadFromAssemblyPath(dll);
