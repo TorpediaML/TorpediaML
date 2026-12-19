@@ -194,9 +194,16 @@ internal static class Loader
         ModUpdates.Start(entries, folders, scan!);
         List<CodeMod> mods = ModDiscovery.Find(entries, folders);
         LogFile.Write($"{mods.Count} enabled code mod(s) in {modsRoot}");
+        // Names every enabled code mod, also one whose code is refused below, as the game still loads its XML.
         ModdedMark.Write(mods.ConvertAll(mod => mod.Id));
+        Version loader = typeof(Loader).Assembly.GetName().Version!;
         foreach (CodeMod mod in mods)
         {
+            if (ModInstall.LoadRefusal(mod, Updater.Current, loader) is string refusal)
+            {
+                LogFile.Error($"{mod.Id}: its code was not loaded. {refusal}");
+                continue;
+            }
             Load(mod, names[mod.Id] is { Length: > 0 } name ? name : mod.Id);
         }
     }

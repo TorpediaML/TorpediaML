@@ -9,22 +9,40 @@ public sealed class ModUpdatesTests : IDisposable
     public void Dispose() => Directory.Delete(_modsRoot, true);
 
     [Test]
-    [Arguments("version = \"0.1.0\"\n\n[torpediaml]\nupdate = \"https://github.com/o/r\"\n", "0.1.0", "https://github.com/o/r")]
-    [Arguments("version = '0.1.0' # note\r\n[torpediaml] # ours\r\nupdate = 'https://github.com/o/r'\r\n", "0.1.0", "https://github.com/o/r")]
-    [Arguments("id = \"m\"\nversion = \"0.1.0\"\n", "0.1.0", null)]
-    [Arguments("version = \"0.1.0\"\nupdate = \"https://github.com/o/r\"\n", "0.1.0", null)]
-    [Arguments("version = \"0.1.0\"\n[other]\nupdate = \"https://github.com/o/r\"\n", "0.1.0", null)]
-    [Arguments("version = \"0.1.0\"\n[[torpediaml]]\nupdate = \"https://github.com/o/r\"\n", "0.1.0", null)]
-    [Arguments("[torpediaml]\nversion = \"0.1.0\"\nupdate = \"https://github.com/o/r\"\n", null, "https://github.com/o/r")]
-    [Arguments("version = \"0.1.0\"\n[torpediaml]\nupdate = \"https://github.com/o/\\u0072\"\n", "0.1.0", null)]
-    [Arguments("version = \"0.1.0\"\n[torpediaml]\nupdate = \"https://github.com/o/r\"\npreview = 2 # second\n", "0.1.0-preview.2", "https://github.com/o/r")]
-    [Arguments("version = \"0.1.0\"\n[torpediaml]\npreview = \"2\"\n", "0.1.0", null)]
-    [Arguments("version = \"0.1.0\"\npreview = 2\n", "0.1.0", null)]
-    [Arguments("version = 1\n[torpediaml]\npreview = 2\n", null, null)]
-    [Arguments("[torpediaml]\npreview = 2\nupdate = 3\n", null, null)]
-    public async Task ReadToml_reads_the_version_and_the_update_key_of_the_torpediaml_table(string toml, string? version, string? update)
+    [Arguments("version = \"0.1.0\"\n\n[torpediaml.github]\nurl = \"https://github.com/o/r\"\n", "0.1.0", "https://github.com/o/r", null)]
+    [Arguments("version = '0.1.0' # note\r\n[torpediaml.github] # ours\r\nurl = 'https://github.com/o/r'\r\n", "0.1.0", "https://github.com/o/r", null)]
+    [Arguments("id = \"m\"\nversion = \"0.1.0\"\n", "0.1.0", null, null)]
+    [Arguments("version = \"0.1.0\"\nurl = \"https://github.com/o/r\"\n", "0.1.0", null, null)]
+    [Arguments("version = \"0.1.0\"\n[torpediaml]\nurl = \"https://github.com/o/r\"\n", "0.1.0", null, null)]
+    [Arguments("version = \"0.1.0\"\n[other.github]\nurl = \"https://github.com/o/r\"\n", "0.1.0", null, null)]
+    [Arguments("version = \"0.1.0\"\n[[torpediaml.github]]\nurl = \"https://github.com/o/r\"\n", "0.1.0", null, null)]
+    [Arguments("[torpediaml.github]\nversion = \"0.1.0\"\nurl = \"https://github.com/o/r\"\n", null, "https://github.com/o/r", null)]
+    [Arguments("version = \"0.1.0\"\n[torpediaml.github]\nurl = \"https://github.com/o/\\u0072\"\n", "0.1.0", null, null)]
+    [Arguments("version = \"0.3.0\"\n[torpediaml]\nmod_version_preview = 1 # first\nrequired_version = \"0.6.0-preview.1\"\n\n[torpediaml.github]\nurl = \"https://github.com/o/r\"\n", "0.3.0-preview.1", "https://github.com/o/r", "0.6.0-preview.1")]
+    [Arguments("version = \"0.1.0\"\n[torpediaml]\nmod_version_preview = \"2\"\n", "0.1.0", null, null)]
+    [Arguments("version = \"0.1.0\"\nmod_version_preview = 2\nrequired_version = \"0.6.0\"\n", "0.1.0", null, null)]
+    [Arguments("version = \"0.1.0\"\n[torpediaml.github]\nmod_version_preview = 2\nrequired_version = \"0.6.0\"\n", "0.1.0", null, null)]
+    [Arguments("version = \"0.1.0\"\n[torpediaml]\nrequired_version = 6\n", "0.1.0", null, "6")]
+    [Arguments("version = 1\n[torpediaml]\nmod_version_preview = 2\n", null, null, null)]
+    [Arguments("version = \"0.1.0\"\n[torpediaml]\nupdate = \"https://github.com/o/r\"\npreview = 2\n", "0.1.0", null, null)]
+    public async Task ReadToml_reads_the_version_the_github_url_and_the_required_version(string toml, string? version, string? address, string? required)
     {
-        await Assert.That(ModUpdates.ReadToml(toml)).IsEqualTo((version, update));
+        await Assert.That(ModUpdates.ReadToml(toml)).IsEqualTo((version, address, required));
+    }
+
+    [Test]
+    public async Task ReadToml_reports_update_and_preview_in_the_torpediaml_table_with_their_new_keys()
+    {
+        List<string> log = [];
+
+        ModUpdates.ReadToml("version = \"0.1.0\"\npreview = 1\n[torpediaml]\nupdate = \"https://github.com/o/r\"\npreview = 2\n", log.Add);
+
+        await Assert.That(log).IsEquivalentTo(
+            [
+                "update in [torpediaml] is no longer read; name the address as url in [torpediaml.github]",
+                "preview in [torpediaml] is no longer read; use mod_version_preview",
+            ],
+            CollectionOrdering.Matching);
     }
 
     [Test]
@@ -150,7 +168,7 @@ public sealed class ModUpdatesTests : IDisposable
         string toml = $"id = \"{name.ToLowerInvariant()}\"\nname = \"{name}\"\nversion = \"0.1.0\"\n";
         if (update is not null)
         {
-            toml += $"\n[torpediaml]\nupdate = \"{update}\"\n";
+            toml += $"\n[torpediaml.github]\nurl = \"{update}\"\n";
         }
         File.WriteAllText(Path.Combine(folder, "mod.toml"), toml);
         return folder;

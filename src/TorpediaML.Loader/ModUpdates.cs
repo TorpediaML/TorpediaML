@@ -164,7 +164,7 @@ internal static partial class ModUpdates
                 continue;
             }
             string toml = Path.Combine(folder, "mod.toml");
-            if (File.Exists(toml) && ReadToml(File.ReadAllText(toml)) is (string version, string address))
+            if (File.Exists(toml) && ReadToml(File.ReadAllText(toml), message => LogFile.Warn($"{id}: {message}")) is (string version, string address, _))
             {
                 mods.Add(new UpdatableMod(id, version, address));
             }
@@ -173,16 +173,20 @@ internal static partial class ModUpdates
     }
 
     /// <summary>
-    /// Reads the top-level <c>version</c> and the <c>update</c> key of the <c>[torpediaml]</c> table from a mod.toml.
-    /// When that table has <c>preview = N</c>, the version reads as its release tag, <c>version</c>-preview.N, as the
-    /// game accepts only MAJOR.MINOR.PATCH as a version. Only one-line strings without escapes and a whole number for
-    /// <c>preview</c> are read, which is all these keys need; anything else reads as absent.
+    /// Reads from a mod.toml the top-level <c>version</c>, the <c>url</c> of the <c>[torpediaml.github]</c> table, and the
+    /// <c>required_version</c> of the <c>[torpediaml]</c> table. When <c>[torpediaml]</c> has
+    /// <c>mod_version_preview = N</c>, the version reads as its release tag, <c>version</c>-preview.N, as the game accepts
+    /// only MAJOR.MINOR.PATCH as a version. Only one-line strings without escapes and a whole number for
+    /// <c>mod_version_preview</c> are read, which is all these keys need; anything else reads as absent, except that a
+    /// whole number for <c>required_version</c> is returned so that it is refused as not a version. An <c>update</c> or
+    /// <c>preview</c> key in <c>[torpediaml]</c> is not read and is reported to <paramref name="log"/>.
     /// </summary>
-    internal static (string? Version, string? Update) ReadToml(string text)
+    internal static (string? Version, string? Address, string? Required) ReadToml(string text, Action<string>? log = null)
     {
         string table = "";
         string? version = null;
-        string? update = null;
+        string? address = null;
+        string? required = null;
         string? preview = null;
         foreach (string line in text.ReplaceLineEndings("\n").Split('\n'))
         {
@@ -204,15 +208,24 @@ internal static partial class ModUpdates
                 case ("", "version", false):
                     version ??= value;
                     break;
-                case ("torpediaml", "update", false):
-                    update ??= value;
+                case ("torpediaml.github", "url", false):
+                    address ??= value;
                     break;
-                case ("torpediaml", "preview", true):
+                case ("torpediaml", "mod_version_preview", true):
                     preview ??= value;
+                    break;
+                case ("torpediaml", "required_version", _):
+                    required ??= value;
+                    break;
+                case ("torpediaml", "update", _):
+                    log?.Invoke("update in [torpediaml] is no longer read; name the address as url in [torpediaml.github]");
+                    break;
+                case ("torpediaml", "preview", _):
+                    log?.Invoke("preview in [torpediaml] is no longer read; use mod_version_preview");
                     break;
             }
         }
-        return (version is not null && preview is not null ? $"{version}-preview.{preview}" : version, update);
+        return (version is not null && preview is not null ? $"{version}-preview.{preview}" : version, address, required);
     }
 
     /// <summary>
@@ -289,9 +302,9 @@ internal static partial class ModUpdates
     private static void OpenPopup(List<ModUpdate> updates) =>
         ModUpdatePopup.Open(updates, _installed.Scan, _installed.Manifest, _installed.Folders);
 
-    [GeneratedRegex("""^\s*\[\s*([A-Za-z0-9_-]+)\s*\]\s*(?:#.*)?$""")]
+    [GeneratedRegex("""^\s*\[\s*([A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*)\s*\]\s*(?:#.*)?$""")]
     private static partial Regex TablePattern();
 
-    [GeneratedRegex("""^\s*(version|update|preview)\s*=\s*(?:"([^"\\]*)"|'([^']*)'|([0-9]+))\s*(?:#.*)?$""")]
+    [GeneratedRegex("""^\s*(version|url|mod_version_preview|required_version|update|preview)\s*=\s*(?:"([^"\\]*)"|'([^']*)'|([0-9]+))\s*(?:#.*)?$""")]
     private static partial Regex KeyPattern();
 }
