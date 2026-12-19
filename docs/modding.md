@@ -318,9 +318,10 @@ update = "https://github.com/you/MyMod"
 ```
 
 When the game starts through TorpediaML, it reads the latest release of that repository. When the release's tag is a
-version above `version` in `mod.toml`, a popup lists your mod with a button that opens the release page. Nothing is
-downloaded. Players can turn the check off with "Check for mod updates" in Settings > TorpediaML. The game ignores the
-`[torpediaml]` table, so the mod still loads without TorpediaML.
+version above `version` in `mod.toml`, a popup lists your mod with a button that opens the release page. Players can
+check your mod there and press Update to download and install the release. Players can turn the check off with "Check
+for mod updates" in Settings > TorpediaML. The game ignores the `[torpediaml]` table, so the mod still loads without
+TorpediaML.
 
 - The address must be exactly `https://github.com/<owner>/<repo>`, with nothing after the repository name. Any other
   address is ignored and logged in `TorpediaML.log`.
@@ -329,3 +330,25 @@ downloaded. Players can turn the check off with "Check for mod updates" in Setti
 - Keep the table last: in TOML, every key after `[torpediaml]` belongs to that table.
 - If you make your mod by promoting a grid base in the game, each promotion writes a new `mod.toml` and drops the
   table. Add it again before you zip the mod. Players' copies are not affected.
+
+### Release layout for updates from the popup
+
+For players to update your mod from the popup, the release must hold one file named `<mod id>-<version>.zip`, such as
+`botany-0.2.0.zip` for the mod with id `botany` tagged `0.2.0`. Without it the popup says the release has no such file.
+
+- Put the mod's files either at the top of the zip (`mod.toml` beside `Code`, `Data` and the rest) or in one folder
+  at the top of the zip with nothing beside it (`Botany/mod.toml`, `Botany/Code` and so on), as when zipping the mod
+  folder for manual install. The folder's name does not matter. Any other layout is refused.
+- `id` in that `mod.toml` must be the installed mod's id, and `version` must equal the tag.
+- The game must accept the mod as it is: its `required_game_version` must fit the player's game, every `requires`
+  entry must be installed and enabled at a version it accepts, no enabled mod may be `incompatible` with it, and no
+  enabled mod that requires yours may refuse the new version. Otherwise the popup says why and leaves the installed
+  version.
+- `required_game_version` is optional, but set it in every release: it lets TorpediaML refuse an update the player's
+  game cannot run and say why.
+- A code mod whose DLLs were built against a newer game than the player has is refused either way, as its code would
+  not load.
+- If the new version adds a `Code` folder with DLLs to a mod that had none, or names a different `update` address,
+  the player is told and accepts or skips the update.
+- The new version replaces the installed mod folder the next time the game starts. Files written into the mod folder
+  are lost; settings and the data folder in `Config\TorpediaML` are kept.

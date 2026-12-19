@@ -9,10 +9,11 @@ namespace TorpediaML;
 internal sealed record UpdatableMod(string Id, string Version, string Address);
 
 /// <summary>
-/// A newer release of an installed mod. <see cref="ReleaseUrl"/> is built by the source from the validated address and
-/// the version tag, never from text the host returned.
+/// A newer release of an installed mod. <see cref="ReleaseUrl"/> and <see cref="DownloadUrl"/> are built by the source
+/// from the validated address, the mod id and the version tag, never from text the host returned. <see cref="Address"/>
+/// is the update address in the installed mod.toml.
 /// </summary>
-internal sealed record ModUpdate(string Id, string Installed, string Latest, string ReleaseUrl);
+internal sealed record ModUpdate(string Id, string Installed, string Latest, string ReleaseUrl, string DownloadUrl, string Address);
 
 /// <summary>
 /// A host that mods are released from.
@@ -33,6 +34,11 @@ internal interface IModUpdateSource
     /// The page of the release with <paramref name="tag"/>, a tag that has been parsed as a version.
     /// </summary>
     string ReleaseUrl(string address, string tag);
+
+    /// <summary>
+    /// The file of the release with <paramref name="tag"/> that holds the mod <paramref name="id"/>.
+    /// </summary>
+    string DownloadUrl(string address, string id, string tag);
 }
 
 /// <summary>
@@ -51,6 +57,8 @@ internal sealed partial class GitHubSource : IModUpdateSource
     }
 
     public string ReleaseUrl(string address, string tag) => $"{Validated(address)}/releases/tag/{tag}";
+
+    public string DownloadUrl(string address, string id, string tag) => $"{Validated(address)}/releases/download/{tag}/{id}-{tag}.zip";
 
     // The address rebuilt from its owner and repo, or null unless it is exactly https://github.com/<owner>/<repo>.
     private static string? Repo(string address)
@@ -71,12 +79,15 @@ internal sealed partial class GitHubSource : IModUpdateSource
 
 /// <summary>
 /// Checks, once per launch and in the background, each enabled mod that names its repository in mod.toml for a newer
-/// release, and lists the mods that have one in a game popup. Nothing is downloaded.
+/// release, and lists the mods that have one in a game popup, from which the player updates them.
 /// </summary>
 internal static partial class ModUpdates
 {
     // Found by the background check, waiting for the game's main thread to show them.
     private static List<ModUpdate>? _pending;
+
+    // What the popup's install run reads: the game's scan of the Mods folder, the manifest entries and the mod folders.
+    private static (object Scan, IEnumerable<(string Id, bool Enabled)> Manifest, IReadOnlyDictionary<string, string> Folders) _installed;
 
     /// <summary>
     /// Starts the check on a background thread and returns at once. Does nothing when the player turned off
@@ -84,8 +95,10 @@ internal static partial class ModUpdates
     /// </summary>
     /// <param name="manifest">The reconciled manifest entries.</param>
     /// <param name="folders">Mod folder by mod id.</param>
-    public static void Start(IEnumerable<(string Id, bool Enabled)> manifest, IReadOnlyDictionary<string, string> folders)
+    /// <param name="scan">The game's scan of the Mods folder, read only when the player updates a mod.</param>
+    public static void Start(IEnumerable<(string Id, bool Enabled)> manifest, IReadOnlyDictionary<string, string> folders, object scan)
     {
+        _installed = (scan, manifest, folders);
         if (!SettingsManager.CheckForModUpdates.Value)
         {
             LogFile.Write("mod update check is off in Settings > TorpediaML");
@@ -229,7 +242,7 @@ internal static partial class ModUpdates
                 return null;
             }
             return Updater.IsNewer(tag, installed, skipped: null)
-                ? new ModUpdate(mod.Id, mod.Version, tag, source.ReleaseUrl(mod.Address, tag))
+                ? new ModUpdate(mod.Id, mod.Version, tag, source.ReleaseUrl(mod.Address, tag), source.DownloadUrl(mod.Address, mod.Id, tag), mod.Address)
                 : null;
         }
         catch (Exception e)
@@ -242,7 +255,8 @@ internal static partial class ModUpdates
     // Separate so that a game whose popup types have changed fails here, inside the caller's try, and not when the caller
     // is compiled.
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static void OpenPopup(List<ModUpdate> updates) => ModUpdatePopup.Open(updates);
+    private static void OpenPopup(List<ModUpdate> updates) =>
+        ModUpdatePopup.Open(updates, _installed.Scan, _installed.Manifest, _installed.Folders);
 
     [GeneratedRegex("""^\s*\[\s*([A-Za-z0-9_-]+)\s*\]\s*(?:#.*)?$""")]
     private static partial Regex TablePattern();

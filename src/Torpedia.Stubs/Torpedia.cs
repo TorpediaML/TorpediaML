@@ -61,6 +61,8 @@ namespace Torpedia.Ui
 
         protected virtual GameString[] FooterLabels => throw null!;
 
+        protected virtual uint FooterDisabledMask => throw null!;
+
         public static void Push(Popup popup) => throw null!;
 
         protected virtual float2 MeasureBody(float textRoom) => throw null!;
@@ -96,6 +98,11 @@ namespace Torpedia.Ui
         public ComboOptions(int capacity) => throw null!;
 
         public void Add(T value, string name) => throw null!;
+    }
+
+    public static class BarWidgets
+    {
+        public static void Bar(float fraction, float2 size = default, ImString overlay = default) => throw null!;
     }
 
     public static class CheckboxWidgets

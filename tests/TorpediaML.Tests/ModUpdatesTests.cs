@@ -64,7 +64,9 @@ public sealed class ModUpdatesTests : IDisposable
 
         List<ModUpdate> updates = await ModUpdates.Check(mods, [source], log.Enqueue);
 
-        Assert.Equal([new ModUpdate("newer", "0.1.0", "0.2.0", "release:test:newer@0.2.0")], updates);
+        Assert.Equal(
+            [new ModUpdate("newer", "0.1.0", "0.2.0", "release:test:newer@0.2.0", "download:test:newer@0.2.0/newer", "test:newer")],
+            updates);
         Assert.Equal(3, log.Count);
         Assert.Contains("text: latest release tag latest is not MAJOR.MINOR.PATCH, so it is ignored", log);
         Assert.Contains("prefixed: latest release tag v0.2.0 is not MAJOR.MINOR.PATCH, so it is ignored", log);
@@ -119,6 +121,14 @@ public sealed class ModUpdatesTests : IDisposable
         Assert.Equal("https://github.com/owner/repo/releases/tag/0.2.0", new GitHubSource().ReleaseUrl("https://github.com/owner/repo", "0.2.0"));
     }
 
+    [Fact]
+    public void GitHubSource_builds_the_download_from_the_repository_mod_id_and_tag()
+    {
+        Assert.Equal(
+            "https://github.com/owner/repo/releases/download/0.2.0/botany-0.2.0.zip",
+            new GitHubSource().DownloadUrl("https://github.com/owner/repo", "botany", "0.2.0"));
+    }
+
     /// <summary>
     /// Creates a mod folder with a mod.toml at version 0.1.0, naming <paramref name="update"/> when it is given.
     /// </summary>
@@ -151,5 +161,7 @@ public sealed class ModUpdatesTests : IDisposable
         }
 
         public string ReleaseUrl(string address, string tag) => $"release:{address}@{tag}";
+
+        public string DownloadUrl(string address, string id, string tag) => $"download:{address}@{tag}/{id}";
     }
 }
