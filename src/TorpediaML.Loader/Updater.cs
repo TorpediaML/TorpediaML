@@ -55,6 +55,9 @@ internal static partial class Updater
     // A release found by the background check, waiting for the game's main thread to show it.
     private static Release? _pending;
 
+    // True while the check runs. The mod update popup waits for it, so that a TorpediaML update is offered first.
+    private static bool _checking;
+
     // The informational version, as the assembly version drops a preview's -preview.N. The build appends +<commit>.
     public static ReleaseVersion Current { get; } = ParseTag(
         typeof(Updater).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "",
@@ -82,10 +85,10 @@ internal static partial class Updater
             LogFile.Warn("the update popup is unavailable, a message box is used instead: " + e.Message);
             popup = false;
         }
-        SettingsManager.PreviewUpdates.Changed += _ => Task.Run(() => Check(popup));
+        SettingsManager.PreviewUpdates.Changed += _ => RunCheck(popup);
         if (checkOwn)
         {
-            Task.Run(() => Check(popup));
+            RunCheck(popup);
         }
         else
         {
@@ -373,6 +376,12 @@ internal static partial class Updater
         }
     }
 
+    private static void RunCheck(bool popup)
+    {
+        Volatile.Write(ref _checking, true);
+        Task.Run(() => Check(popup));
+    }
+
     private static async Task Check(bool popup)
     {
         try
@@ -400,6 +409,10 @@ internal static partial class Updater
         catch (Exception e)
         {
             LogFile.Warn("update check failed: " + e.Message);
+        }
+        finally
+        {
+            Volatile.Write(ref _checking, false);
         }
     }
 
@@ -447,19 +460,25 @@ internal static partial class Updater
     // Runs on the game's main thread at the start of each popup frame, so the popup is pushed where the game pushes its own.
     private static void BeforeDrawPopups()
     {
-        ModUpdates.OpenPending();
-        if (Volatile.Read(ref _pending) is null || Interlocked.Exchange(ref _pending, null) is not Release release)
+        // Read before the pending release, which the check writes before it ends, so the mod update popup never opens
+        // ahead of a TorpediaML update found by the same check.
+        bool checking = Volatile.Read(ref _checking);
+        if (Volatile.Read(ref _pending) is not null && Interlocked.Exchange(ref _pending, null) is Release release)
         {
-            return;
+            try
+            {
+                OpenPopup(release);
+                LogFile.Write("update popup opened");
+            }
+            catch (Exception e)
+            {
+                LogFile.Warn("the update popup could not be opened, a message box is used instead: " + e);
+                ShowMessageBox(release);
+            }
         }
-        try
+        if (!checking)
         {
-            OpenPopup(release);
-        }
-        catch (Exception e)
-        {
-            LogFile.Warn("the update popup could not be opened, a message box is used instead: " + e);
-            ShowMessageBox(release);
+            ModUpdates.OpenPending();
         }
     }
 
