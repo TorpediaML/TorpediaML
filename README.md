@@ -68,7 +68,11 @@ step applies the update the next time you start `TorpediaML.exe` (`TorpediaML.sh
 release comes out.
 
 TorpediaML also checks each enabled mod whose author named its GitHub repository, and lists the mods with a newer
-release in one popup, each with a button that opens its release page. It does not download or install mods.
+release in one popup, each with a button that opens its release page. Check the mods to update, or Select all, and
+press Update. Each checked mod downloads with a loading bar, then its row says Ready, or Not updated with the reason
+below the list. When all are done, Restart now closes the game and starts it again with the new versions. Later uses
+them the next time you start the game. Nothing is checked when the popup opens, so no mod is updated unless you choose
+it. A mod's settings are kept when it is updated.
 
 The check for TorpediaML asks GitHub for the latest release and sends nothing about you or your game. The check for
 mods asks GitHub for the latest release of each of those repositories, so GitHub can see which of those mods you have.

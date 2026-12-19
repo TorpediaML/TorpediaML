@@ -13,6 +13,11 @@ internal static partial class SettingsManager
 
     public static string Root { get; private set; } = "";
 
+    /// <summary>
+    /// The game's Mods folder.
+    /// </summary>
+    public static string ModsFolder { get; private set; } = "";
+
     public static ModSetting<bool> CheckForUpdates { get; private set; } = null!;
 
     public static ModSetting<bool> CheckForModUpdates { get; private set; } = null!;
@@ -43,6 +48,7 @@ internal static partial class SettingsManager
         {
             LogFile.Warn($"the game's Mods folder is unknown, {mods} is assumed: {e.Message}");
         }
+        ModsFolder = mods;
         Start(RootFor(mods), Path.GetDirectoryName(typeof(SettingsManager).Assembly.Location)!);
     }
 

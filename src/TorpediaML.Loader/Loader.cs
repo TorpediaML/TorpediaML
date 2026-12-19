@@ -33,6 +33,8 @@ internal static class Loader
         string? gameVersion = game.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
         LogFile.Start($"TorpediaML {typeof(Loader).Assembly.GetName().Version?.ToString(3)} on Torpedia {gameVersion}");
         SettingsManager.Start(game);
+        // Before the game scans its mods, and before any mod file is loaded and locked.
+        ModInstall.Apply(ModInstall.UpdatesRoot, SettingsManager.ModsFolder, message => LogFile.Write(message), message => LogFile.Warn(message));
 
         // Harmony and mod dependencies are not on the game's probing path. This must be in place before any method
         // that touches a Harmony type is compiled, so those live in separate NoInlining methods.
@@ -189,7 +191,7 @@ internal static class Loader
             names[id] = traverse.Field<string>("Name").Value;
         }
 
-        ModUpdates.Start(entries, folders);
+        ModUpdates.Start(entries, folders, scan!);
         List<CodeMod> mods = ModDiscovery.Find(entries, folders);
         LogFile.Write($"{mods.Count} enabled code mod(s) in {modsRoot}");
         ModdedMark.Write(mods.ConvertAll(mod => mod.Id));
