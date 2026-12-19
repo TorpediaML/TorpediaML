@@ -22,6 +22,11 @@ internal static partial class SettingsManager
 
     public static ModSetting<bool> CheckForModUpdates { get; private set; } = null!;
 
+    /// <summary>
+    /// The most seconds the boot waits for the update checks started at launch. Read at the wait.
+    /// </summary>
+    public static ModSetting<int> UpdateWait { get; private set; } = null!;
+
     public static ModSetting<bool> PreviewUpdates { get; private set; } = null!;
 
     public static ModSetting<bool> PreviewModUpdates { get; private set; } = null!;
@@ -70,6 +75,7 @@ internal static partial class SettingsManager
         CheckForModUpdates = own.Toggle("check-mod-updates", "Check for mod updates", CheckForUpdates.Value);
         PreviewUpdates = own.Toggle("preview-updates", "Use preview versions of TorpediaML", false);
         PreviewModUpdates = own.Toggle("preview-mod-updates", "Use preview versions of mods", false);
+        UpdateWait = own.Slider("update-wait", "Seconds to wait for update checks at start", 3, 3, 20);
         SkippedVersion = own.Hidden("skipped-version", "");
         _sections.Add(own);
         Migrate(own, legacyFolder);

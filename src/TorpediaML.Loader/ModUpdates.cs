@@ -53,7 +53,7 @@ internal interface IModUpdateSource
 /// from where github.com redirects the latest release page, and with previews from the repository's releases feed;
 /// neither needs an API call.
 /// </summary>
-internal sealed partial class GitHubSource : IModUpdateSource
+internal sealed partial class GitHubSource(TimeSpan timeout) : IModUpdateSource
 {
     public bool Accepts(string address) => Repo(address) is not null;
 
@@ -61,9 +61,9 @@ internal sealed partial class GitHubSource : IModUpdateSource
     {
         if (preview)
         {
-            return await Updater.FromFeed(Validated(address) + "/releases");
+            return await Updater.FromFeed(Validated(address) + "/releases", timeout);
         }
-        using HttpClient http = Updater.CreateClient(redirects: false, Updater.CheckTimeout);
+        using HttpClient http = Updater.CreateClient(redirects: false, timeout);
         using HttpResponseMessage response = await http.GetAsync(Validated(address) + "/releases/latest");
         return Updater.TagFromLocation(response.Headers.Location);
     }
@@ -101,6 +101,9 @@ internal static partial class ModUpdates
     // What the popup's install run reads: the game's scan of the Mods folder, the manifest entries and the mod folders.
     private static (object Scan, IEnumerable<(string Id, bool Enabled)> Manifest, IReadOnlyDictionary<string, string> Folders) _installed;
 
+    // The check started at launch, which the boot waits for. Null when the check at start is off or taken.
+    private static Task? _launchCheck;
+
     /// <summary>
     /// Starts the check on a background thread and returns at once. The check at start is skipped when the player
     /// turned off <see cref="SettingsManager.CheckForModUpdates"/>; changing
@@ -120,25 +123,40 @@ internal static partial class ModUpdates
             LogFile.Write("mod update check is off in Settings > TorpediaML");
             return;
         }
-        Run(manifest, folders);
+        Volatile.Write(ref _launchCheck, Run(manifest, folders, launch: true));
     }
 
-    private static void OnPreviewChanged(bool preview) => Run(_installed.Manifest, _installed.Folders);
+    /// <summary>
+    /// Returns the check started at launch, once, or null when none was started.
+    /// </summary>
+    public static Task? TakeLaunchCheck() => Interlocked.Exchange(ref _launchCheck, null);
 
-    private static void Run(IEnumerable<(string Id, bool Enabled)> manifest, IReadOnlyDictionary<string, string> folders)
+    /// <summary>
+    /// Drops updates found and not yet shown.
+    /// </summary>
+    public static void DropPending() => Volatile.Write(ref _pending, null);
+
+    private static void OnPreviewChanged(bool preview) => Run(_installed.Manifest, _installed.Folders, launch: false);
+
+    private static Task Run(IEnumerable<(string Id, bool Enabled)> manifest, IReadOnlyDictionary<string, string> folders, bool launch)
     {
-        Task.Run(async () =>
+        return Task.Run(async () =>
         {
             try
             {
                 List<UpdatableMod> mods = Find(manifest, folders);
-                List<ModUpdate> updates = await Check(mods, [new GitHubSource()], message => LogFile.Warn(message), SettingsManager.PreviewModUpdates.Value);
+                GitHubSource source = new(launch ? Updater.LaunchTimeout : Updater.CheckTimeout);
+                List<ModUpdate> updates = await Check(mods, [source], message => LogFile.Warn(message), SettingsManager.PreviewModUpdates.Value);
                 LogFile.Write($"{updates.Count} of {mods.Count} mod(s) with an update address have an update");
                 foreach (ModUpdate update in updates)
                 {
                     LogFile.Write($"{update.Id} {update.Latest} is available, {update.Installed} is installed: {update.ReleaseUrl}");
                 }
-                if (updates.Count > 0)
+                if (updates.Count > 0 && launch && Updater.LaunchGivenUp)
+                {
+                    LogFile.Write("the boot stopped waiting for the mod update check, so its updates are not offered this launch");
+                }
+                else if (updates.Count > 0)
                 {
                     Volatile.Write(ref _pending, updates);
                 }

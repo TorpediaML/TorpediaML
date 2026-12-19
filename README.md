@@ -81,6 +81,10 @@ To turn either off, open Settings > TorpediaML in the game and turn off "Check f
 mod updates", then press Apply. It takes effect at the next start. A `no-update` file in the inner `TorpediaML` folder,
 which older versions read, turns the TorpediaML check off at the next start and is then removed.
 
+At start the game waits up to 3 seconds for these checks before the main menu opens. On a slow connection, raise
+"Seconds to wait for update checks at start" in Settings > TorpediaML, up to 20. A check that takes longer offers
+nothing until the next start.
+
 #### Preview versions
 
 Preview versions let you try a TorpediaML or a mod before its release. They can carry breaking changes and can break

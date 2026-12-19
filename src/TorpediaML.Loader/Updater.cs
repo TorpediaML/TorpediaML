@@ -45,7 +45,7 @@ internal static partial class Updater
 
     private const string _latestApiUrl = "https://api.github.com/repos/TorpediaML/TorpediaML/releases/latest";
 
-    // Short, so the popup opens while the player is still at the main menu or not at all.
+    // The request timeout of a check started by a settings change. A launch check uses LaunchTimeout.
     internal static readonly TimeSpan CheckTimeout = TimeSpan.FromSeconds(5);
 
     // The TorpediaML folder, which holds this assembly.
@@ -58,6 +58,15 @@ internal static partial class Updater
     // True while the check runs. The mod update popup waits for it, so that a TorpediaML update is offered first.
     private static bool _checking;
 
+    // The check started at launch, which the boot waits for. Null when the check at start is off.
+    private static Task? _launchCheck;
+
+    // True once the boot stopped waiting with a launch check still running. A launch check then shows nothing.
+    private static bool _launchGivenUp;
+
+    // False once ImGuiManager.Mode could not be read, after which prompts open in any mode.
+    private static bool _modeReadable = true;
+
     // The informational version, as the assembly version drops a preview's -preview.N. The build appends +<commit>.
     public static ReleaseVersion Current { get; } = ParseTag(
         typeof(Updater).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "",
@@ -66,9 +75,20 @@ internal static partial class Updater
     public static string StageDirectory => Path.Combine(_folder, "update");
 
     /// <summary>
-    /// Hooks the game's popup drawing, which also shows the mod update popup, and starts the check on a background
-    /// thread. Returns at once. Changing <see cref="SettingsManager.PreviewUpdates"/> runs the check again, even when
-    /// the check at start is off.
+    /// The request timeout of a launch check: <see cref="CheckTimeout"/> or the boot's wait setting, whichever is longer,
+    /// so that a longer wait gives a slow connection the time.
+    /// </summary>
+    internal static TimeSpan LaunchTimeout => TimeSpan.FromSeconds(Math.Max(CheckTimeout.TotalSeconds, SettingsManager.UpdateWait.Value));
+
+    /// <summary>
+    /// True once the boot stopped waiting with a launch check still running.
+    /// </summary>
+    internal static bool LaunchGivenUp => Volatile.Read(ref _launchGivenUp);
+
+    /// <summary>
+    /// Hooks the game's popup drawing, which also shows the mod update popup, hooks the end of the game's boot load to
+    /// wait there for the launch checks, and starts the check on a background thread. Returns at once. Changing
+    /// <see cref="SettingsManager.PreviewUpdates"/> runs the check again, even when the check at start is off.
     /// </summary>
     public static void Start()
     {
@@ -85,10 +105,20 @@ internal static partial class Updater
             LogFile.Warn("the update popup is unavailable, a message box is used instead: " + e.Message);
             popup = false;
         }
-        SettingsManager.PreviewUpdates.Changed += _ => RunCheck(popup);
+        try
+        {
+            new Harmony("TorpediaML").Patch(
+                AccessTools.Method("Torpedia.App.GameBoot:Load"),
+                postfix: new HarmonyMethod(typeof(Updater), nameof(AfterBootLoad)));
+        }
+        catch (Exception e)
+        {
+            LogFile.Warn("the boot does not wait for the update checks: " + e.Message);
+        }
+        SettingsManager.PreviewUpdates.Changed += _ => RunCheck(popup, launch: false);
         if (checkOwn)
         {
-            RunCheck(popup);
+            _launchCheck = RunCheck(popup, launch: true);
         }
         else
         {
@@ -147,9 +177,9 @@ internal static partial class Updater
     /// The highest tag among the recent releases and previews at <paramref name="releasesUrl"/>, a repository's
     /// releases page. Its feed needs no API call and lists previews, which the latest release page skips.
     /// </summary>
-    internal static async Task<string?> FromFeed(string releasesUrl)
+    internal static async Task<string?> FromFeed(string releasesUrl, TimeSpan timeout)
     {
-        using HttpClient http = CreateClient(redirects: true, CheckTimeout);
+        using HttpClient http = CreateClient(redirects: true, timeout);
         return HighestTag(await http.GetStringAsync(releasesUrl + ".atom"));
     }
 
@@ -376,20 +406,41 @@ internal static partial class Updater
         }
     }
 
-    private static void RunCheck(bool popup)
+    /// <summary>
+    /// Ends when every check has ended or <paramref name="cap"/> has passed, whichever is first. True when a check was
+    /// still running at the cap, so the launch checks are given up. A null check counts as ended.
+    /// </summary>
+    internal static async Task<bool> WaitForLaunchChecks(TimeSpan cap, params Task?[] checks)
     {
-        Volatile.Write(ref _checking, true);
-        Task.Run(() => Check(popup));
+        Task all = Task.WhenAll(checks.OfType<Task>());
+        await Task.WhenAny(all, Task.Delay(cap)).ConfigureAwait(false);
+        return !all.IsCompleted;
     }
 
-    private static async Task Check(bool popup)
+    private static Task RunCheck(bool popup, bool launch)
+    {
+        Volatile.Write(ref _checking, true);
+        return Task.Run(() => Check(popup, launch));
+    }
+
+    private static async Task Check(bool popup, bool launch)
     {
         try
         {
             bool preview = SettingsManager.PreviewUpdates.Value;
-            Release? latest = preview
-                ? await FromFeed(ReleasesUrl) is string tag ? new Release(tag, null) : null
-                : await FromApi() ?? await FromRedirect();
+            TimeSpan timeout = launch ? LaunchTimeout : CheckTimeout;
+            Release? latest;
+            if (preview)
+            {
+                latest = await FromFeed(ReleasesUrl, timeout) is string tag ? new Release(tag, null) : null;
+            }
+            else
+            {
+                // Both at once; the API answer is preferred, as only it has notes.
+                Task<Release?> api = FromApi(timeout);
+                Task<Release?> page = FromRedirect(timeout);
+                latest = await api ?? await page;
+            }
             string skipped = SettingsManager.SkippedVersion.Value;
             if (latest is null || !Offers(latest.Tag, Current, preview, skipped))
             {
@@ -397,6 +448,11 @@ internal static partial class Updater
                 return;
             }
             LogFile.Write($"TorpediaML {latest.Tag} is available");
+            if (launch && LaunchGivenUp)
+            {
+                LogFile.Write("the boot stopped waiting for the update check, so it is not offered this launch");
+                return;
+            }
             if (popup)
             {
                 Volatile.Write(ref _pending, latest);
@@ -416,11 +472,11 @@ internal static partial class Updater
         }
     }
 
-    private static async Task<Release?> FromApi()
+    private static async Task<Release?> FromApi(TimeSpan timeout)
     {
         try
         {
-            using HttpClient http = CreateClient(redirects: true, CheckTimeout);
+            using HttpClient http = CreateClient(redirects: true, timeout);
             http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
             return ReadApiReply(await http.GetStringAsync(_latestApiUrl));
         }
@@ -432,9 +488,9 @@ internal static partial class Updater
     }
 
     // github.com redirects the latest release page to the release's tag. It has no rate limit but gives no notes.
-    private static async Task<Release?> FromRedirect()
+    private static async Task<Release?> FromRedirect(TimeSpan timeout)
     {
-        using HttpClient http = CreateClient(redirects: false, CheckTimeout);
+        using HttpClient http = CreateClient(redirects: false, timeout);
         using HttpResponseMessage response = await http.GetAsync(ReleasesUrl + "/latest");
         return TagFromLocation(response.Headers.Location) is string tag ? new Release(tag, null) : null;
     }
@@ -457,9 +513,92 @@ internal static partial class Updater
         }
     }
 
+    // Runs on the game's main thread once the boot load has ended, before the main menu opens. Keeps the splash, or the
+    // loading notice, drawing until the launch checks end or the wait setting passes, so their prompts show on the first
+    // menu frame or not at all that launch.
+    private static void AfterBootLoad()
+    {
+        try
+        {
+            Task? own = Interlocked.Exchange(ref _launchCheck, null);
+            Task? mods = ModUpdates.TakeLaunchCheck();
+            if (own is null && mods is null)
+            {
+                return;
+            }
+            // Two stages, so the splash names the check it waits for, against one deadline.
+            TimeSpan cap = TimeSpan.FromSeconds(SettingsManager.UpdateWait.Value);
+            Stopwatch clock = Stopwatch.StartNew();
+            bool givenUp = WaitStage(own, "TorpediaML checking for updates", cap)
+                || WaitStage(mods, "TorpediaML checking for mod updates", cap - clock.Elapsed);
+            if (givenUp)
+            {
+                Volatile.Write(ref _launchGivenUp, true);
+                // A check that ended in time drops its result too, so the player gets no prompt this launch.
+                Volatile.Write(ref _pending, null);
+                ModUpdates.DropPending();
+            }
+            LogFile.Write($"the boot waited {clock.Elapsed.TotalSeconds:0.0} s for the update checks, which {(givenUp ? "were given up" : "ended")}");
+        }
+        // The game throws it when the window closes during the boot, and catches it itself to end the boot.
+        catch (Exception e) when (e.GetType().FullName != "Torpedia.App.BootAbandonedException")
+        {
+            LogFile.Warn("the boot did not wait for the update checks: " + e);
+        }
+    }
+
+    // Shows text on the splash and waits for a check still running, at most left. True when it outlasted left.
+    private static bool WaitStage(Task? check, string text, TimeSpan left)
+    {
+        if (check is not { IsCompleted: false })
+        {
+            return false;
+        }
+        Task<bool> wait = WaitForLaunchChecks(left > TimeSpan.Zero ? left : TimeSpan.Zero, check);
+        BootWait(text, wait);
+        return wait.Result;
+    }
+
+    // Separate so that a game whose boot types have changed fails here, inside the caller's try, and not when the caller
+    // is compiled.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void BootWait(string text, Task task)
+    {
+        Torpedia.App.Boot.Report(text, 1f);
+        Torpedia.App.Boot.Wait(task);
+    }
+
+    // True at the main menu, or when the mode cannot be read.
+    private static bool AtMainMenu()
+    {
+        if (!_modeReadable)
+        {
+            return true;
+        }
+        try
+        {
+            return ModeIsMainMenu();
+        }
+        catch (Exception e)
+        {
+            _modeReadable = false;
+            LogFile.Warn("the game's UI mode could not be read, update prompts open in any mode: " + e.Message);
+            return true;
+        }
+    }
+
+    // Separate so that a game whose UI types have changed fails here, inside the caller's try.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool ModeIsMainMenu() => Torpedia.ImGuiManager.Mode == Torpedia.ImguiMode.MainMenu;
+
     // Runs on the game's main thread at the start of each popup frame, so the popup is pushed where the game pushes its own.
+    // Prompts open only at the main menu; a result found in play waits there.
     private static void BeforeDrawPopups()
     {
+        if (!AtMainMenu())
+        {
+            return;
+        }
         // Read before the pending release, which the check writes before it ends, so the mod update popup never opens
         // ahead of a TorpediaML update found by the same check.
         bool checking = Volatile.Read(ref _checking);

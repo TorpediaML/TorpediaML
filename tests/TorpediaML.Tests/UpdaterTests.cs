@@ -202,6 +202,13 @@ public sealed class UpdaterTests : IDisposable
     }
 
     [Test]
+    public async Task WaitForLaunchChecks_keeps_checks_that_end_in_time_and_gives_up_on_one_that_outlasts_the_cap()
+    {
+        await Assert.That(await Updater.WaitForLaunchChecks(TimeSpan.FromSeconds(5), Task.Delay(10), null)).IsFalse();
+        await Assert.That(await Updater.WaitForLaunchChecks(TimeSpan.FromMilliseconds(50), Task.CompletedTask, Task.Delay(Timeout.Infinite))).IsTrue();
+    }
+
+    [Test]
     public async Task ExtractRelease_extracts_only_the_launcher_and_the_TorpediaML_folder()
     {
         string stage = Path.Combine(_folder, "update");
