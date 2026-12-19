@@ -355,6 +355,25 @@ For players to update your mod from the popup, the release must hold one file na
 - The new version replaces the installed mod folder the next time the game starts. Files written into the mod folder
   are lost; settings and the data folder in `Config\TorpediaML` are kept.
 
+### Notes for players whose save was made with another version
+
+When a player loads a save made with different mods, the game opens "Mods Changed Since This Save" and lists each mod
+that changed, with the version the save had and the version installed. It warns that a changed mod can break a save
+and asks the player to check the notes. The note for your mod is the `version_message` key in `mod.toml`, a key of the
+game itself that works with or without TorpediaML:
+
+```toml
+version = "0.2.0"
+version_message = "Saves from 0.1.x still load. The small planter is removed; empty it before you update."
+```
+
+- It is a top-level key, so keep it above the `[torpediaml]` table.
+- Write it for the version you are releasing, and change it with every release: the player reads the message of the
+  version they now have.
+- Say what a player with an older save needs to know: whether that save still loads, what was removed or renamed and
+  what happens to it in the save, anything to do before or after updating, and a newer game or mod it now needs.
+- Without the key your mod is listed with its versions and no note.
+
 ### Preview releases
 
 A preview lets players who opt in test a version before you release it, without reaching anyone else.
@@ -376,6 +395,7 @@ A preview lets players who opt in test a version before you release it, without 
   TorpediaML reads this as `0.3.0-preview.1`, which must equal the tag. `preview` is a bare number, not a string, and
   belongs in the `[torpediaml]` table: a top-level `preview` key is the game's own. Remove it for the release `0.3.0`.
 - The game sees the preview as `0.3.0`, so `requires` and `incompatible` ranges of other mods treat it as `0.3.0`.
+- Set `version_message`, described above, to say that this is a preview and what it may do to a save.
 - Players without "Use preview versions of mods" never see a preview: the check reads the latest release, which GitHub
   never sets to a pre-release. Players with it on get the highest version among your recent releases and previews.
 
