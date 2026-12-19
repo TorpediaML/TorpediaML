@@ -365,19 +365,22 @@ internal sealed class ModUpdatePopup : Popup
             await ModInstall.Download(update.DownloadUrl, zip, percent => row.Percent = percent, cancel);
             ModInstall.Extract(zip, stage);
             File.Delete(zip);
-            (string? version, string? newAddress) = ModUpdates.ReadToml(File.ReadAllText(Path.Combine(stage, "mod.toml")));
+            (string? version, string? newAddress, string? required) = ModUpdates.ReadToml(File.ReadAllText(Path.Combine(stage, "mod.toml")));
             // The game reads a preview's version without its -preview.N, which ReadToml adds back to match the tag.
             ModFacts staged = GameMods.Staged(root, stage);
             staged = staged with { Version = version ?? staged.Version };
-            if (ModInstall.Refusal(staged, update.Id, update.Latest, enabled, gameVersion, notChecked) is string refusal)
+            if ((ModInstall.Refusal(staged, update.Id, update.Latest, enabled, gameVersion, notChecked)
+                ?? ModInstall.LoaderRefusal(required, Updater.Current)) is string refusal)
             {
                 throw new InvalidDataException(refusal);
             }
             string code = Path.Combine(stage, "Code");
             Version game = Assembly.Load(new AssemblyName("Torpedia")).GetName().Version!;
+            Version loader = typeof(Updater).Assembly.GetName().Version!;
             if (Directory.Exists(code)
                 && Directory.EnumerateFiles(code, "*.dll")
-                    .Select(dll => ModInstall.CodeRefusal(ModInstall.ReferencedVersion(dll), game))
+                    .Select(dll => ModInstall.CodeRefusal(ModInstall.ReferencedVersion(dll), game)
+                        ?? ModInstall.CodeRefusal(ModInstall.ReferencedVersion(dll, "TorpediaML.Loader"), loader, "TorpediaML"))
                     .FirstOrDefault(reason => reason is not null) is string codeRefusal)
             {
                 throw new InvalidDataException(codeRefusal);

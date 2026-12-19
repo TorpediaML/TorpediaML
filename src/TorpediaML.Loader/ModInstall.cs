@@ -311,14 +311,47 @@ internal static class ModInstall
     }
 
     /// <summary>
-    /// Returns why code built against game assembly version <paramref name="builtFor"/> cannot run on
-    /// <paramref name="running"/>, or null when it can. A reference to a higher assembly version than the one loaded does
-    /// not bind.
+    /// Returns why code built against assembly version <paramref name="builtFor"/> of <paramref name="what"/>, the game
+    /// or TorpediaML, cannot run on <paramref name="running"/>, or null when it can. A reference to a higher assembly
+    /// version than the one loaded does not bind.
     /// </summary>
-    internal static string? CodeRefusal(Version? builtFor, Version running) =>
+    internal static string? CodeRefusal(Version? builtFor, Version running, string what = "game") =>
         builtFor is not null && builtFor > running
-            ? $"Its code was built for game version {builtFor.ToString(3)}; this is {running.ToString(3)}."
+            ? $"Its code was built for {what} version {builtFor.ToString(3)}; this is {running.ToString(3)}."
             : null;
+
+    /// <summary>
+    /// Returns why a mod whose mod.toml names <paramref name="required"/> as its <c>required_version</c> cannot run on
+    /// TorpediaML <paramref name="current"/>, or null when it can or names none. A value that is not a release or
+    /// preview tag is refused, so a typo never lets the mod through.
+    /// </summary>
+    internal static string? LoaderRefusal(string? required, ReleaseVersion current) =>
+        required is null ? null
+        : Updater.ParseTag(required, preview: true) is not ReleaseVersion needed
+            ? $"Its required_version {required} is not a TorpediaML version such as 0.6.0 or 0.6.0-preview.1."
+        : needed > current ? $"It needs TorpediaML {needed}; you have {current}. Update TorpediaML first."
+        : null;
+
+    /// <summary>
+    /// Returns why the code of the installed <paramref name="mod"/> cannot run on TorpediaML <paramref name="current"/>,
+    /// whose assembly version is <paramref name="loader"/>, or null when it can: by the <c>required_version</c> in its
+    /// mod.toml, then by the TorpediaML its DLLs were built against. A file that cannot be read is not a reason.
+    /// </summary>
+    internal static string? LoadRefusal(CodeMod mod, ReleaseVersion current, Version loader)
+    {
+        try
+        {
+            string toml = Path.Combine(mod.Directory, "mod.toml");
+            return (File.Exists(toml) ? LoaderRefusal(ModUpdates.ReadToml(File.ReadAllText(toml)).Required, current) : null)
+                ?? mod.Dlls
+                    .Select(dll => CodeRefusal(ReferencedVersion(dll, "TorpediaML.Loader"), loader, "TorpediaML"))
+                    .FirstOrDefault(reason => reason is not null);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
 
     public static bool HasCode(string folder) =>
         Directory.Exists(Path.Combine(folder, "Code")) && Directory.EnumerateFiles(Path.Combine(folder, "Code"), "*.dll").Any();

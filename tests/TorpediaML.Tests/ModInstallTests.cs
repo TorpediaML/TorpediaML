@@ -187,6 +187,57 @@ public sealed class ModInstallTests : IDisposable
     }
 
     [Test]
+    [Arguments("0.6.0.0", "Its code was built for TorpediaML version 0.6.0; this is 0.5.0.")]
+    [Arguments("0.5.0.0", null)]
+    public async Task CodeRefusal_names_TorpediaML_for_code_built_for_a_newer_TorpediaML(string builtFor, string? refusal)
+    {
+        await Assert.That(ModInstall.CodeRefusal(new Version(builtFor), new Version(0, 5, 0, 0), "TorpediaML")).IsEqualTo(refusal);
+    }
+
+    [Test]
+    [Arguments(null, "0.5.0", null)]
+    [Arguments("0.5.0", "0.6.0", null)]
+    [Arguments("0.6.0", "0.6.0", null)]
+    [Arguments("0.6.0", "0.5.0", "It needs TorpediaML 0.6.0; you have 0.5.0. Update TorpediaML first.")]
+    [Arguments("0.6.0-preview.1", "0.6.0-preview.1", null)]
+    [Arguments("0.6.0-preview.1", "0.6.0", null)]
+    [Arguments("0.6.0-preview.2", "0.6.0-preview.1", "It needs TorpediaML 0.6.0-preview.2; you have 0.6.0-preview.1. Update TorpediaML first.")]
+    [Arguments("0.6.0", "0.6.0-preview.3", "It needs TorpediaML 0.6.0; you have 0.6.0-preview.3. Update TorpediaML first.")]
+    [Arguments("0.6", "9.0.0", "Its required_version 0.6 is not a TorpediaML version such as 0.6.0 or 0.6.0-preview.1.")]
+    [Arguments("v0.6.0", "9.0.0", "Its required_version v0.6.0 is not a TorpediaML version such as 0.6.0 or 0.6.0-preview.1.")]
+    public async Task LoaderRefusal_refuses_a_mod_that_needs_a_newer_TorpediaML(string? required, string current, string? refusal)
+    {
+        await Assert.That(ModInstall.LoaderRefusal(required, Updater.ParseTag(current, preview: true)!.Value)).IsEqualTo(refusal);
+    }
+
+    [Test]
+    public async Task LoadRefusal_refuses_by_required_version_then_by_the_TorpediaML_the_code_was_built_for()
+    {
+        // This test assembly references TorpediaML.Loader, so it stands in for a mod's DLL.
+        string dll = typeof(ModInstallTests).Assembly.Location;
+        Version builtFor = typeof(ModInstall).Assembly.GetName().Version!;
+        ReleaseVersion current = new(0, 5, 0, null);
+        File.WriteAllText(Path.Combine(_folder, "mod.toml"), "version = \"0.1.0\"\n[torpediaml]\nrequired_version = \"0.6.0\"\n");
+        CodeMod needsNewer = new("botany", _folder, [dll]);
+        CodeMod noToml = new("botany", Mods, [dll]);
+
+        await Assert.That(ModInstall.LoadRefusal(needsNewer, current, builtFor)).IsEqualTo("It needs TorpediaML 0.6.0; you have 0.5.0. Update TorpediaML first.");
+        await Assert.That(ModInstall.LoadRefusal(noToml, current, builtFor)).IsNull();
+        await Assert.That(ModInstall.LoadRefusal(noToml, current, new Version(0, 0, 1, 0)))
+            .IsEqualTo($"Its code was built for TorpediaML version {builtFor.ToString(3)}; this is 0.0.1.");
+    }
+
+    [Test]
+    public async Task LoadRefusal_is_null_when_a_file_cannot_be_read()
+    {
+        string toml = Path.Combine(_folder, "mod.toml");
+        File.WriteAllText(toml, "[torpediaml]\nrequired_version = \"9.0.0\"\n");
+        using FileStream locked = new(toml, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+
+        await Assert.That(ModInstall.LoadRefusal(new CodeMod("botany", _folder, []), new ReleaseVersion(0, 5, 0, null), new Version(0, 5, 0, 0))).IsNull();
+    }
+
+    [Test]
     public async Task ReferencedVersion_reads_the_version_a_dll_references()
     {
         string dll = typeof(ModInstallTests).Assembly.Location;

@@ -58,7 +58,8 @@ Documents\My Games\Torpedia\Mods\
 ```
 
 Then start the game with `TorpediaML.exe` (`TorpediaML.sh` on Linux) and enable the mod in the game's mod list. A code mod needs TorpediaML.
-Without it the game disables the mod for that session and says why.
+Without it the game disables the mod for that session and says why. A code mod that needs a newer TorpediaML than
+yours is not loaded either, and `TorpediaML.log` says which version it needs; update TorpediaML to use it.
 
 ### Updates
 

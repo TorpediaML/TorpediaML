@@ -6,3 +6,16 @@ description = "The smallest TorpediaML code mod."
 assets = [
 "Data/Hello.xml",
 ]
+
+# The tables below are read by TorpediaML; the game ignores them. Keep them last, with [torpediaml.github] after
+# [torpediaml]. docs/modding.md, "Releasing a mod", describes each key.
+[torpediaml]
+# The lowest TorpediaML this mod runs on. A player on an older one is told to update TorpediaML first.
+required_version = "0.1.0"
+# Only in a preview release. With version above, 1 makes this mod 0.1.0-preview.1, which must equal the release tag.
+# mod_version_preview = 1
+
+# Where the mod is released, so players are told about a new version and can update from the game. Left out here, as
+# this sample has no releases of its own.
+# [torpediaml.github]
+# url = "https://github.com/<owner>/<repo>"

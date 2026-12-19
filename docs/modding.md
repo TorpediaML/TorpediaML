@@ -304,23 +304,50 @@ a value through an `out` parameter must be a prefix: Harmony resets `out` parame
 
 It is not in `TorpediaML.slnx` because it needs the game's assemblies to build.
 
+Its `mod.toml` also carries the TorpediaML keys described under "Releasing a mod" below, with a comment on each, as a
+starting point for your own. The release address is commented out there, as the sample has no releases.
+
 ## Releasing a mod
 
 Zip the `mod` folder, renamed to your mod's name, and tell players it needs TorpediaML.
 
-### Telling players about a new release
+### The TorpediaML keys in mod.toml
 
-If you release on GitHub, name the repository at the end of `mod.toml`:
+Everything TorpediaML reads beyond the game's own keys is in two tables at the end of `mod.toml`. All of it is
+optional, and the game ignores both tables:
 
 ```toml
+version = "0.3.0"
+
 [torpediaml]
-update = "https://github.com/you/MyMod"
+required_version = "0.6.0"      # the lowest TorpediaML the mod runs on
+mod_version_preview = 1         # only in a preview: this mod is 0.3.0-preview.1
+
+[torpediaml.github]
+url = "https://github.com/<owner>/<repo>"   # where the mod is released
+```
+
+- `required_version` keeps a player on an older TorpediaML from getting a version of your mod that cannot run there.
+  See "Release layout for updates from the popup".
+- `mod_version_preview` marks a preview release and is removed for the release itself. See "Preview releases".
+- `url` in `[torpediaml.github]` tells players about your new releases and lets them update from the game. See
+  "Telling players about a new release".
+- Order matters: top-level keys first, then `[torpediaml]`, then `[torpediaml.github]`. In TOML, every key after a
+  table's header belongs to that table.
+
+### Telling players about a new release
+
+If you release on GitHub, name the repository as `url` in a `[torpediaml.github]` table at the end of `mod.toml`:
+
+```toml
+[torpediaml.github]
+url = "https://github.com/<owner>/<repo>"
 ```
 
 When the game starts through TorpediaML, it reads the latest release of that repository. When the release's tag is a
 version above `version` in `mod.toml`, a popup lists your mod with a button that opens the release page. Players can
 check your mod there and press Update to download and install the release. Players can turn the check off with "Check
-for mod updates" in Settings > TorpediaML. The game ignores the `[torpediaml]` table, so the mod still loads without
+for mod updates" in Settings > TorpediaML. The game ignores the `[torpediaml]` tables, so the mod still loads without
 TorpediaML.
 
 - The address must be exactly `https://github.com/<owner>/<repo>`, with nothing after the repository name. Any other
@@ -328,7 +355,10 @@ TorpediaML.
 - Tag each release with its bare version, such as `0.2.0`. A tag like `v0.2.0` or `0.2.0-beta` is ignored. A preview
   is tagged `0.2.0-preview.1`, as below.
 - `version` in `mod.toml` must be the version you are releasing, so players who install it are not told about it.
-- Keep the table last: in TOML, every key after `[torpediaml]` belongs to that table.
+- The table's name says where the mod is released; `github` is the only one read. An `update` key in `[torpediaml]`
+  is not read, and `TorpediaML.log` says to use `url` in `[torpediaml.github]`.
+- Keep the table last: in TOML, every key after a table's header belongs to that table. When the mod also has a
+  `[torpediaml]` table, as below, put `[torpediaml.github]` after it.
 - If you make your mod by promoting a grid base in the game, each promotion writes a new `mod.toml` and drops the
   table. Add it again before you zip the mod. Players' copies are not affected.
 
@@ -341,7 +371,7 @@ For players to update your mod from the popup, the release must hold one file na
   at the top of the zip with nothing beside it (`Botany/mod.toml`, `Botany/Code` and so on), as when zipping the mod
   folder for manual install. The folder's name does not matter. Any other layout is refused.
 - `id` in that `mod.toml` must be the installed mod's id, and `version` must equal the tag (for a preview, `version`
-  and `preview` together, as below).
+  and `mod_version_preview` together, as below).
 - The game must accept the mod as it is: its `required_game_version` must fit the player's game, every `requires`
   entry must be installed and enabled at a version it accepts, no enabled mod may be `incompatible` with it, and no
   enabled mod that requires yours may refuse the new version. Otherwise the popup says why and leaves the installed
@@ -350,8 +380,27 @@ For players to update your mod from the popup, the release must hold one file na
   game cannot run and say why.
 - A code mod whose DLLs were built against a newer game than the player has is refused either way, as its code would
   not load.
-- If the new version adds a `Code` folder with DLLs to a mod that had none, or names a different `update` address,
-  the player is told and accepts or skips the update.
+- `required_version` in the `[torpediaml]` table is optional: the lowest TorpediaML your mod runs on, written like a
+  TorpediaML release tag, `0.6.0` or `0.6.0-preview.1`. A preview comes before its release, so a mod built against a
+  preview names that preview.
+
+  ```toml
+  [torpediaml]
+  required_version = "0.6.0"
+
+  [torpediaml.github]
+  url = "https://github.com/<owner>/<repo>"
+  ```
+
+  An update that needs a newer TorpediaML than the player has is refused, and the popup says which version it needs. A
+  value that is not such a tag is refused too. TorpediaML also checks it when the game starts: a mod installed by hand
+  that needs a newer TorpediaML has its code skipped, and `TorpediaML.log` says what it needs and what is running.
+  Its XML still loads, so the game may disable a def that needs the code, as it does without TorpediaML.
+- A code mod whose DLLs were built against a newer TorpediaML than the player has is refused on update, and has its code
+  skipped when the game starts, even without `required_version`. Previews of one version cannot be told apart this
+  way, so set `required_version` when you build against a preview.
+- If the new version adds a `Code` folder with DLLs to a mod that had none, or names a different `url` in
+  `[torpediaml.github]`, the player is told and accepts or skips the update.
 - The new version replaces the installed mod folder the next time the game starts. Files written into the mod folder
   are lost; settings and the data folder in `Config\TorpediaML` are kept.
 
@@ -367,7 +416,7 @@ version = "0.2.0"
 version_message = "Saves from 0.1.x still load. The small planter is removed; empty it before you update."
 ```
 
-- It is a top-level key, so keep it above the `[torpediaml]` table.
+- It is a top-level key, so keep it above the `[torpediaml]` tables.
 - Write it for the version you are releasing, and change it with every release: the player reads the message of the
   version they now have.
 - Say what a player with an older save needs to know: whether that save still loads, what was removed or renamed and
@@ -382,18 +431,25 @@ A preview lets players who opt in test a version before you release it, without 
   `0.3.0-preview.1` comes before `0.3.0-preview.2`, which comes before `0.3.0`.
 - The release file is `<mod id>-<tag>.zip`, such as `botany-0.3.0-preview.1.zip`.
 - The game accepts only `MAJOR.MINOR.PATCH` as `version`, and does not load a mod whose version has a suffix. So keep
-  `version` at the three numbers and add the preview number to the `[torpediaml]` table:
+  `version` at the three numbers and add the preview number as `mod_version_preview` in the `[torpediaml]` table:
 
   ```toml
   version = "0.3.0"
 
   [torpediaml]
-  update = "https://github.com/you/MyMod"
-  preview = 1
+  mod_version_preview = 1
+  required_version = "0.6.0-preview.1"
+
+  [torpediaml.github]
+  url = "https://github.com/<owner>/<repo>"
   ```
 
-  TorpediaML reads this as `0.3.0-preview.1`, which must equal the tag. `preview` is a bare number, not a string, and
-  belongs in the `[torpediaml]` table: a top-level `preview` key is the game's own. Remove it for the release `0.3.0`.
+  TorpediaML reads this as `0.3.0-preview.1`, which must equal the tag. `mod_version_preview` is a bare number, not a
+  string, that pairs with `version`, and belongs in the `[torpediaml]` table, above `[torpediaml.github]`. Remove it
+  for the release `0.3.0`. A `preview` key in `[torpediaml]` is not read, and `TorpediaML.log` says to use
+  `mod_version_preview`.
+- A preview built against a preview of TorpediaML names that preview as `required_version`, as above, so a player on an
+  older TorpediaML is told to update TorpediaML instead of getting a mod that cannot run.
 - The game sees the preview as `0.3.0`, so `requires` and `incompatible` ranges of other mods treat it as `0.3.0`.
 - Set `version_message`, described above, to say that this is a preview and what it may do to a save.
 - Players without "Use preview versions of mods" never see a preview: the check reads the latest release, which GitHub
