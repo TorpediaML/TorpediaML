@@ -81,7 +81,7 @@ public sealed class SettingsManagerTests : IDisposable
 
         await Assert.That(SettingsManager.CheckForUpdates.Value).IsFalse();
         await Assert.That(SettingsManager.CheckForModUpdates.Value).IsFalse();
-        await Assert.That(SettingsManager.Sections[0].Visible).IsEquivalentTo<IList<IHeldSetting>, IHeldSetting>([SettingsManager.CheckForUpdates, SettingsManager.CheckForModUpdates, SettingsManager.PreviewUpdates, SettingsManager.PreviewModUpdates], CollectionOrdering.Matching);
+        await Assert.That(SettingsManager.Sections[0].Visible).IsEquivalentTo<IList<IHeldSetting>, IHeldSetting>([SettingsManager.CheckForUpdates, SettingsManager.CheckForModUpdates, SettingsManager.PreviewUpdates, SettingsManager.PreviewModUpdates, SettingsManager.UpdateWait], CollectionOrdering.Matching);
         await Assert.That(File.Exists(Path.Combine(Legacy, "no-update"))).IsFalse();
         SettingsManager.Start(Root, Legacy);
         await Assert.That(SettingsManager.CheckForUpdates.Value).IsFalse();

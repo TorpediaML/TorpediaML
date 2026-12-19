@@ -15,6 +15,37 @@ namespace Torpedia
 
         public static GameString GetOrCreate(string keyString, string baseString) => throw null!;
     }
+
+    public enum ImguiMode
+    {
+        MainMenu = 3,
+    }
+
+    public class ImGuiManager
+    {
+        private ImGuiManager() => throw null!;
+
+        /// <summary>
+        /// What the game's UI draws this frame.
+        /// </summary>
+        public static ImguiMode Mode => throw null!;
+    }
+}
+
+namespace Torpedia.App
+{
+    /// <summary>
+    /// The game's start-up load, which draws the splash or the loading notice while it runs.
+    /// </summary>
+    public static class Boot
+    {
+        public static void Report(string detail, float fraction) => throw null!;
+
+        /// <summary>
+        /// On the main thread during the boot, draws boot frames until <paramref name="task"/> ends.
+        /// </summary>
+        public static void Wait(System.Threading.Tasks.Task task) => throw null!;
+    }
 }
 
 namespace Torpedia.Ui

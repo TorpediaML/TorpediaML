@@ -144,19 +144,19 @@ public sealed class ModUpdatesTests : IDisposable
     [Arguments("", false)]
     public async Task GitHubSource_accepts_only_an_exact_repository_address(string address, bool accepted)
     {
-        await Assert.That(new GitHubSource().Accepts(address)).IsEqualTo(accepted);
+        await Assert.That(new GitHubSource(Updater.CheckTimeout).Accepts(address)).IsEqualTo(accepted);
     }
 
     [Test]
     public async Task GitHubSource_builds_the_release_page_from_the_repository_and_tag()
     {
-        await Assert.That(new GitHubSource().ReleaseUrl("https://github.com/owner/repo", "0.2.0")).IsEqualTo("https://github.com/owner/repo/releases/tag/0.2.0");
+        await Assert.That(new GitHubSource(Updater.CheckTimeout).ReleaseUrl("https://github.com/owner/repo", "0.2.0")).IsEqualTo("https://github.com/owner/repo/releases/tag/0.2.0");
     }
 
     [Test]
     public async Task GitHubSource_builds_the_download_from_the_repository_mod_id_and_tag()
     {
-        await Assert.That(new GitHubSource().DownloadUrl("https://github.com/owner/repo", "botany", "0.2.0")).IsEqualTo("https://github.com/owner/repo/releases/download/0.2.0/botany-0.2.0.zip");
+        await Assert.That(new GitHubSource(Updater.CheckTimeout).DownloadUrl("https://github.com/owner/repo", "botany", "0.2.0")).IsEqualTo("https://github.com/owner/repo/releases/download/0.2.0/botany-0.2.0.zip");
     }
 
     /// <summary>
