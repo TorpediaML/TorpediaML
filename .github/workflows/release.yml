@@ -3,7 +3,7 @@ name: Build and release
 on:
   push:
     branches: [main]
-    tags: ['[0-9]+.[0-9]+.[0-9]+']
+    tags: ['[0-9]+.[0-9]+.[0-9]+', '[0-9]+.[0-9]+.[0-9]+-preview.[0-9]+']
   pull_request:
 
 permissions:
@@ -43,7 +43,20 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: release
-      - run: gh release create "$GITHUB_REF_NAME" "TorpediaML-$GITHUB_REF_NAME.zip" "TorpediaML-$GITHUB_REF_NAME-linux.tar.gz" --title "TorpediaML $GITHUB_REF_NAME" --generate-notes
+      - run: gh release create "$GITHUB_REF_NAME" "TorpediaML-$GITHUB_REF_NAME.zip" "TorpediaML-$GITHUB_REF_NAME-linux.tar.gz" --title "TorpediaML $GITHUB_REF_NAME" --generate-notes $([[ "$GITHUB_REF_NAME" == *-* ]] && echo --prerelease)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+      # A release replaces its previews, so their releases and tags are deleted. Only tags that are exactly
+      # <this version>-preview.N are touched.
+      - name: Delete this version's previews
+        if: ${{ !contains(github.ref_name, '-') }}
+        run: |
+          tags=$(gh release list --limit 1000 --json tagName --jq '.[].tagName')
+          previews=$(grep -Ex "${GITHUB_REF_NAME//./\\.}-preview\.[0-9]+" <<< "$tags" || true)
+          for tag in $previews; do
+            gh release delete "$tag" --yes --cleanup-tag
+          done
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
