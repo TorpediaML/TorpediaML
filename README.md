@@ -191,7 +191,8 @@ To release, push a tag that is the version number, such as `0.2.0`. The workflow
 tests and publishes the zip as a GitHub Release, using the tag as the version. A tag such as `0.6.0-preview.1` is
 published as a pre-release, which only players with "Use preview versions of TorpediaML" are offered.
 `scripts/preview.ps1 -Version 0.6.0` tags the current commit as the next preview of that version and pushes the tag.
-Publishing the release `0.6.0` deletes the `0.6.0-preview.N` releases and their tags.
+Publishing the release `0.6.0` leaves the `0.6.0-preview.N` releases in place. Players with previews on are offered
+the release over them. A pull request labelled `skip-changelog` is left out of the release notes.
 
 ## Licence
 
