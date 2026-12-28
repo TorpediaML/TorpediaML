@@ -171,6 +171,7 @@ public sealed class ModContext
     public string ModDirectory { get; }                       // the folder holding mod.toml
     public Harmony Harmony { get; }                           // Harmony instance, id = mod id
     public ModSettings Settings { get; }                      // this mod's settings
+    public ModSaveData SaveData { get; }                      // this mod's values in the player's save
     public string DataDirectory { get; }                      // folder for this mod's own files
     public void Log(string message);                          // INFO line in TorpediaML.log
     public void LogWarning(string message);                   // WARN line
@@ -190,6 +191,16 @@ public sealed class ModSetting<T>
 {
     public T Value { get; set; }                              // stored at once when set
     public event Action<T>? Changed;                          // runs when the value changes or a player applies a change
+}
+```
+
+Its save data, with a `Get` and a `Set` each for `int`, `float`, `bool` and `string`:
+
+```csharp
+public sealed class ModSaveData
+{
+    public int Get(Thing thing, string key, int defaultValue);
+    public void Set(Thing thing, string key, int value);
 }
 ```
 
@@ -269,6 +280,32 @@ Do not write into your mod's own folder. An update of the mod replaces that fold
 game stores a hash of each mod folder in a save, so a changed file makes it report the mod as changed whenever a
 save is loaded.
 
+### Save data
+
+`context.SaveData` keeps your own values for a thing, such as a device or an item, inside the player's save. They
+follow the save through autosaves, rollbacks and copies:
+
+```csharp
+context.SaveData.Set(tank, "keepCount", 6);
+int keep = context.SaveData.Get(tank, "keepCount", defaultValue: 4);
+```
+
+- Save data needs TorpediaML 0.7.0, so set `required_version = "0.7.0"` or later in your `mod.toml`.
+- Values are `int`, `float`, `bool` or `string`. They belong to your mod, so another mod can use the same key.
+- `Get` returns the default when there is no value, or when it is of another kind, which also writes a WARN line.
+- Use both on the game's main thread, once the thing has its id. A loading thing has it from `DeserializeSave` on, and
+  a new one when `ThingCreator` returns it. Before that `Set` keeps nothing and `Get` returns the default, with a WARN
+  line.
+- `Set` reaches the file the next time the game saves.
+- Values stay in the save when your mod is turned off or removed, and when the thing is gone.
+
+They are lost when:
+
+- the save is written by the game without TorpediaML, or with a TorpediaML from before this feature
+- a vessel is exported as a blueprint
+- the game finds a thing's id already taken while loading and gives the thing a new one, which it logs as an error
+- a game update breaks this feature, which is an ERROR line in `TorpediaML.log`
+
 ### New XML tags
 
 `RegisterDefTag` lets XML use a tag for your own def class. The class must derive from a def type the game
@@ -291,7 +328,7 @@ a value through an `out` parameter must be a prefix: Harmony resets `out` parame
 
 - All mods load into one context. Two mods that carry different versions of the same library get whichever
   loaded first.
-- Mods cannot add new save data types.
+- Mods cannot add new save data types to the game's own save files. Use [save data](#save-data) for values of your own.
 - A game update can move or rename what a patch targets. Rebuild against freshly extracted assemblies.
 
 ## The sample in this repository
