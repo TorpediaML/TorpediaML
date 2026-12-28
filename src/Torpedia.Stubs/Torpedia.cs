@@ -16,6 +16,19 @@ namespace Torpedia
         public static GameString GetOrCreate(string keyString, string baseString) => throw null!;
     }
 
+    /// <summary>
+    /// Anything placed in the world, such as a device or an item.
+    /// </summary>
+    public class Thing
+    {
+        private Thing() => throw null!;
+
+        /// <summary>
+        /// The id the thing has in the save, or 0 before it has one.
+        /// </summary>
+        public long ReferenceId => throw null!;
+    }
+
     public enum ImguiMode
     {
         MainMenu = 3,

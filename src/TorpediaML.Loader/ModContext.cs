@@ -13,6 +13,7 @@ public sealed class ModContext
         ModDirectory = modDirectory;
         Harmony = new Harmony(modId);
         Settings = SettingsManager.For(modId, name);
+        SaveData = new ModSaveData(modId);
     }
 
     /// <summary>
@@ -34,6 +35,11 @@ public sealed class ModContext
     /// This mod's settings, which players change in the game's Settings window under Mod settings.
     /// </summary>
     public ModSettings Settings { get; }
+
+    /// <summary>
+    /// This mod's own values for things, kept in the player's save.
+    /// </summary>
+    public ModSaveData SaveData { get; }
 
     /// <summary>
     /// A folder for this mod's own files, outside the mod folder, so they outlive an update or a reinstall of the mod.

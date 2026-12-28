@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <!-- The mod compiles against the game itself. Without refs\ or in Release the tests are skipped and need no mod. -->
+    <StageMod Condition="'$(Configuration)' == 'Debug' and Exists('..\..\refs\Torpedia.dll')">true</StageMod>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="TUnit" Version="1.95.7" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\TorpediaML.Loader\TorpediaML.Loader.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\TorpediaML.InGameTests.Mod\TorpediaML.InGameTests.Mod.csproj" ReferenceOutputAssembly="false" Condition="'$(StageMod)' == 'true'" />
+  </ItemGroup>
+
+  <!-- Lays out the loader and the mod GameSession installs. -->
+  <Target Name="StageLoader" AfterTargets="Build">
+    <Copy SourceFiles="..\..\src\TorpediaML.Loader\bin\$(Configuration)\net10.0\TorpediaML.Loader.dll" DestinationFolder="$(OutDir)Loader" />
+    <Copy SourceFiles="..\TorpediaML.InGameTests.Mod\mod.toml" DestinationFolder="$(OutDir)SaveTest" Condition="'$(StageMod)' == 'true'" />
+    <Copy SourceFiles="..\TorpediaML.InGameTests.Mod\bin\$(Configuration)\net10.0\SaveTest.dll" DestinationFolder="$(OutDir)SaveTest\Code" Condition="'$(StageMod)' == 'true'" />
+  </Target>
+
+</Project>
