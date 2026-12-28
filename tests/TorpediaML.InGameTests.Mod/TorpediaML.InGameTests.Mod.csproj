@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Built by the in-game tests in Debug when refs\ holds the game's assemblies. Not in the solution, which also builds without them. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>SaveTest</AssemblyName>
+    <RootNamespace>SaveTest</RootNamespace>
+    <GameRefs>$(MSBuildThisFileDirectory)..\..\refs\</GameRefs>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="Torpedia" HintPath="$(GameRefs)Torpedia.dll" Private="false" />
+    <Reference Include="Brutal.Core" HintPath="$(GameRefs)Brutal.Core.dll" Private="false" />
+    <Reference Include="Brutal.ImGui.Abstractions" HintPath="$(GameRefs)Brutal.ImGui.Abstractions.dll" Private="false" />
+    <Reference Include="Brutal.Logging" HintPath="$(GameRefs)Brutal.Logging.dll" Private="false" />
+    <ProjectReference Include="..\..\src\TorpediaML.Loader\TorpediaML.Loader.csproj" Private="false" />
+  </ItemGroup>
+
+</Project>

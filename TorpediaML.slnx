@@ -12,6 +12,7 @@
     <Project Path="src/TorpediaML.Loader/TorpediaML.Loader.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/TorpediaML.InGameTests/TorpediaML.InGameTests.csproj" />
     <Project Path="tests/TorpediaML.Tests/TorpediaML.Tests.csproj" />
   </Folder>
 </Solution>

@@ -178,6 +178,10 @@ dotnet test
 ./scripts/release.ps1
 ```
 
+The in-game tests in `tests/TorpediaML.InGameTests` are skipped unless `TORPEDIA_DIR` is set to a test copy of the
+game that keeps its saves in its own `UserData` folder. They need a Debug build with `refs` present, and put back the
+loader, mod list and TorpediaML settings they replace.
+
 The update popup derives from a game type. The loader compiles against `refs/Torpedia.dll` when the game's assemblies
 have been extracted there (`TorpediaML.exe --extract-refs refs`), and otherwise against `src/Torpedia.Stubs`, which
 declares only what the loader uses and is never shipped. Release builds use the stubs. To use them with `refs`
