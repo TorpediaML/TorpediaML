@@ -1,5 +1,6 @@
 using System.Linq.Expressions;
 using System.Reflection;
+using System.Xml.Linq;
 using Brutal.ImGuiApi.Abstractions;
 using HarmonyLib;
 using Torpedia;
@@ -10,7 +11,8 @@ using TorpediaML;
 namespace SaveTest;
 
 /// <summary>
-/// A code mod that keeps a number for a thing in the save, driven by the in-game tests through console commands.
+/// A code mod that keeps a number and a nested element for a thing in the save, driven by the in-game tests through console
+/// commands.
 /// </summary>
 public sealed class SaveTestMod : ITorpediaMod
 {
@@ -57,6 +59,18 @@ public sealed class SaveTestMod : ITorpediaMod
 
     [TerminalAction("savedataget", "print the number kept for a thing: savedataget <thing id>")]
     private static void Get(long thing) => Say($"{thing} holds {_data.Get(Thing.Referencables[thing], "count", -1)}");
+
+    [TerminalAction("savedatasetrules", "keep a nested element for a thing: savedatasetrules <thing id> <depth>")]
+    private static void SetRules(long thing, int depth)
+    {
+        _data.Set(Thing.Referencables[thing], "Rules",
+            new XElement("Rules", new XElement("Rule", new XAttribute("Id", "a"), new XElement("When", new XAttribute("Above", depth)))));
+        Say($"set rules of {thing}");
+    }
+
+    [TerminalAction("savedatarules", "print the element kept for a thing: savedatarules <thing id>")]
+    private static void Rules(long thing) =>
+        Say($"{thing} rules {_data.Get(Thing.Referencables[thing], "Rules")?.ToString(SaveOptions.DisableFormatting) ?? "none"}");
 
     [TerminalAction("savedataplay", "count some minutes as played, for the autosave timer: savedataplay <minutes>")]
     private static void Play(int minutes)

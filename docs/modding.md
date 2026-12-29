@@ -194,13 +194,15 @@ public sealed class ModSetting<T>
 }
 ```
 
-Its save data, with a `Get` and a `Set` each for `int`, `float`, `bool` and `string`:
+Its save data, with a `Get` and a `Set` each for `int`, `float`, `bool` and `string`, and a pair for `XElement`:
 
 ```csharp
 public sealed class ModSaveData
 {
     public int Get(Thing thing, string key, int defaultValue);
     public void Set(Thing thing, string key, int value);
+    public XElement? Get(Thing thing, string key);            // a copy, or null when there is none
+    public void Set(Thing thing, string key, XElement value); // the element must be named by the key
 }
 ```
 
@@ -286,22 +288,56 @@ save is loaded.
 follow the save through autosaves, rollbacks and copies:
 
 ```csharp
-context.SaveData.Set(tank, "keepCount", 6);
-int keep = context.SaveData.Get(tank, "keepCount", defaultValue: 4);
+context.SaveData.Set(tank, "KeepCount", 6);
+int keep = context.SaveData.Get(tank, "KeepCount", defaultValue: 4);
 ```
 
 - Save data needs TorpediaML 0.7.0, so set `required_version = "0.7.0"` or later in your `mod.toml`.
-- Values are `int`, `float`, `bool` or `string`. They belong to your mod, so another mod can use the same key.
-- `Get` returns the default when there is no value, or when it is of another kind, which also writes a WARN line.
+- Values are `int`, `float`, `bool`, `string` or `XElement`. They belong to your mod, so another mod can use the same
+  key.
+- `XElement` values need a TorpediaML newer than `0.7.0-preview.1`.
+- A key must be an XML name, so no spaces and no digit first, and not `Id` or `xmlns`. `Set` throws
+  `ArgumentException` otherwise.
+- A key holds one value. Setting a scalar removes an element of that key, and the other way round.
+- `Get` returns the default when there is no value, or when it is of another kind, which also writes a WARN line. The
+  element `Get` returns null when there is no element.
 - Use both on the game's main thread, once the thing has its id. A loading thing has it from `DeserializeSave` on, and
   a new one when `ThingCreator` returns it. Before that `Set` keeps nothing and `Get` returns the default, with a WARN
   line.
 - `Set` reaches the file the next time the game saves.
 - Values stay in the save when your mod is turned off or removed, and when the thing is gone.
 
+For structured data, such as a list of rules, store an element. Lay it out as the game lays out its own saves: values
+in attributes, names in PascalCase, `Id` to tell rows apart, and child elements for nesting.
+
+```csharp
+context.SaveData.Set(tank, "Rules",
+    new XElement("Rules",
+        new XElement("Rule", new XAttribute("Id", "a"), new XAttribute("Enabled", true),
+            new XElement("When", new XAttribute("Signal", "Depth"), new XAttribute("Above", 40)))));
+
+XElement? rules = context.SaveData.Get(tank, "Rules");
+```
+
+In the save that is:
+
+```xml
+<ThingData Id="524" KeepCount="6">
+  <Rules>
+    <Rule Id="a" Enabled="true">
+      <When Signal="Depth" Above="40" />
+    </Rule>
+  </Rules>
+</ThingData>
+```
+
+- `Set` and `Get` copy the element, so changing yours afterwards changes nothing until you `Set` it again.
+- Text that is only spaces inside an element is not kept. Put such a value in an attribute.
+
 They are lost when:
 
 - the save is written by the game without TorpediaML, or with a TorpediaML from before this feature
+- the save is written again by `0.7.0-preview.1` after a newer TorpediaML has saved it
 - a vessel is exported as a blueprint
 - the game finds a thing's id already taken while loading and gives the thing a new one, which it logs as an error
 - a game update breaks this feature, which is an ERROR line in `TorpediaML.log`
