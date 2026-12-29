@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using System.Text;
 using System.Xml.Linq;
+using System.Xml.Serialization;
 
 namespace TorpediaML.Tests;
 
@@ -18,57 +19,31 @@ public sealed class ModSaveStoreTests : IDisposable
 
     private static string Written(ModSaveStore store) => Encoding.UTF8.GetString(store.ToXml()!);
 
-    private static XElement Rules() => new("Rules",
-        new XElement("Rule", new XAttribute("Id", "a"), new XAttribute("Enabled", "true"),
-            new XElement("When", new XAttribute("Signal", "Depth"), new XAttribute("Above", 40))),
-        new XElement("Rule", new XAttribute("Id", "b"), "note\r\n<&>"));
+    private static TankData Tank(int keepCount = 6) => new()
+    {
+        KeepCount = keepCount,
+        Mode = Mode.Auto,
+        Rules = [new Rule { Id = "a", Enabled = true, Note = "line\r\n<&> 鱼 🐟" }, new Rule { Id = "b" }],
+    };
 
     [Test]
-    public async Task Each_kind_of_value_survives_a_save()
+    public async Task A_class_survives_a_save()
     {
-        _store.Set("fisheries", 524, "count", -6);
-        _store.Set("fisheries", 524, "speed", 0.1f);
-        _store.Set("fisheries", 524, "on", true);
-        _store.Set("fisheries", 524, "name", "Tank");
+        _store.Set("fisheries", 524, Tank(-6));
 
-        ModSaveStore loaded = Reload(_store);
+        TankData loaded = Reload(_store).Get<TankData>("fisheries", 524)!;
 
-        await Assert.That(loaded.Get("fisheries", 524, "count", 0)).IsEqualTo(-6);
-        await Assert.That(loaded.Get("fisheries", 524, "speed", 0f)).IsEqualTo(0.1f);
-        await Assert.That(loaded.Get("fisheries", 524, "on", false)).IsTrue();
-        await Assert.That(loaded.Get("fisheries", 524, "name", "")).IsEqualTo("Tank");
-    }
-
-    [Test]
-    [Arguments("")]
-    [Arguments("  ")]
-    [Arguments("a\r\nb\tc")]
-    [Arguments("<b>&\"'")]
-    [Arguments("Größe 鱼 🐟")]
-    public async Task Text_survives_a_save_exactly(string text)
-    {
-        _store.Set("fisheries", 1, "k", text);
-
-        await Assert.That(Reload(_store).Get("fisheries", 1, "k", "missing")).IsEqualTo(text);
-    }
-
-    [Test]
-    public async Task A_nested_element_survives_a_save()
-    {
-        _store.Set("fisheries", 524, "Rules", Rules());
-
-        XElement? loaded = Reload(_store).Get("fisheries", 524, "Rules");
-
-        await Assert.That(XNode.DeepEquals(loaded, Rules())).IsTrue();
+        await Assert.That(loaded.KeepCount).IsEqualTo(-6);
+        await Assert.That(loaded.Mode).IsEqualTo(Mode.Auto);
+        await Assert.That(loaded.Rules.Select(rule => (rule.Id, rule.Enabled, rule.Note)))
+            .IsEquivalentTo(Tank().Rules.Select(rule => (rule.Id, rule.Enabled, rule.Note)), CollectionOrdering.Matching);
     }
 
     [Test]
     public async Task A_save_loaded_and_saved_again_writes_the_same_bytes()
     {
-        _store.Set("fisheries", 524, "KeepCount", 6);
-        _store.Set("fisheries", 524, "Rules", Rules());
-        _store.Set("fisheries", 524, "Name", "a\r\nb\tc");
-        _store.Set("other", 7, "Empty", new XElement("Empty", ""));
+        _store.Set("fisheries", 524, Tank());
+        _store.Set("other", 7, new Label { Text = "a\r\nb\tc" });
 
         ModSaveStore once = Reload(_store);
 
@@ -76,20 +51,23 @@ public sealed class ModSaveStoreTests : IDisposable
         await Assert.That(once.ToXml()!).IsEquivalentTo(_store.ToXml()!, CollectionOrdering.Matching);
     }
 
+    // No xsi or xsd namespace is written either.
     [Test]
-    public async Task Values_are_written_as_the_game_lays_out_its_saves()
+    public async Task Data_is_written_as_the_game_lays_out_its_saves()
     {
-        _store.Set("fisheries", 524, "KeepCount", 6);
-        _store.Set("fisheries", 524, "AutoFeed", true);
-        _store.Set("fisheries", 524, "Rules", new XElement("Rules"));
+        _store.Set("fisheries", 524, new TankData { KeepCount = 6, Mode = Mode.Auto, Rules = [new Rule { Id = "a", Enabled = true }] });
 
         await Assert.That(Written(_store).ReplaceLineEndings("\n")).IsEqualTo("""
             <?xml version="1.0" encoding="utf-8"?>
             <TorpediaML Format="2">
               <Mods>
                 <Mod Id="fisheries">
-                  <ThingData Id="524" KeepCount="6" AutoFeed="true">
-                    <Rules />
+                  <ThingData Id="524">
+                    <TankData KeepCount="6" Mode="Auto">
+                      <Rules>
+                        <Rule Id="a" Enabled="true" />
+                      </Rules>
+                    </TankData>
                   </ThingData>
                 </Mod>
               </Mods>
@@ -98,108 +76,85 @@ public sealed class ModSaveStoreTests : IDisposable
     }
 
     [Test]
-    public async Task A_preview_entry_is_read_and_written_in_the_current_form()
-    {
-        ModSaveStore loaded = Read("""
-            <TorpediaML Version="1">
-              <Mod Id="fisheries">
-                <Thing Id="524">
-                  <Value Key="keepCount">6</Value>
-                  <Value Key="rules">{"Id":"a"}</Value>
-                  <Value Key="not a name">1</Value>
-                  <Value Key="Id">2</Value>
-                </Thing>
-                <Thing Id="525">
-                  <Value Key="xmlns">3</Value>
-                </Thing>
-              </Mod>
-            </TorpediaML>
-            """);
-
-        XElement root = XElement.Parse(Written(loaded));
-
-        await Assert.That(XNode.DeepEquals(root, XElement.Parse("""<TorpediaML Format="2"><Mods><Mod Id="fisheries"><ThingData Id="524" keepCount="6" rules="{&quot;Id&quot;:&quot;a&quot;}" /></Mod></Mods></TorpediaML>"""))).IsTrue();
-        await Assert.That(loaded.Get("fisheries", 524, "keepCount", 0)).IsEqualTo(6);
-    }
-
-    [Test]
     [Arguments("")]
-    [Arguments("two words")]
-    [Arguments("1st")]
-    [Arguments("a:b")]
-    [Arguments("a\0b")]
-    [Arguments("xmlns")]
-    [Arguments("Id")]
-    public async Task A_bad_key_is_refused(string key)
+    [Arguments("  ")]
+    [Arguments("a\r\nb\tc")]
+    [Arguments("<b>&\"'")]
+    public async Task Text_in_an_attribute_survives_a_save_exactly(string text)
     {
-        Assert.Throws<ArgumentException>(() => _store.Set("fisheries", 1, key, 1));
-        Assert.Throws<ArgumentException>(() => _store.Set("fisheries", 1, key, new XElement("Rules")));
+        _store.Set("fisheries", 1, new TankData { Rules = [new Rule { Id = text }] });
 
-        await Assert.That(_store.ToXml()).IsNull();
+        await Assert.That(Reload(_store).Get<TankData>("fisheries", 1)!.Rules[0].Id).IsEqualTo(text);
     }
 
     [Test]
-    public async Task A_read_of_a_key_that_cannot_be_stored_gives_the_default()
+    public async Task The_root_name_of_the_class_names_its_element()
     {
-        _store.Set("fisheries", 1, "count", 6);
+        _store.Set("fisheries", 1, new Label { Text = "Tank" });
 
-        await Assert.That(_store.Get("fisheries", 1, "Id", 4)).IsEqualTo(4);
-        await Assert.That(_store.Get("fisheries", 1, "two words", 4)).IsEqualTo(4);
-        await Assert.That(_store.Get("fisheries", 1, "two words")).IsNull();
+        await Assert.That(Written(_store)).Contains("<Name ");
+        await Assert.That(Reload(_store).Get<Label>("fisheries", 1)!.Text).IsEqualTo("Tank");
     }
 
     [Test]
-    public async Task An_element_not_named_by_its_key_is_refused()
+    public async Task The_store_keeps_the_data_as_it_was_set()
     {
-        Assert.Throws<ArgumentException>(() => _store.Set("fisheries", 1, "Rules", new XElement("Other")));
+        TankData tank = Tank();
+        _store.Set("fisheries", 1, tank);
+        tank.KeepCount = 9;
+        _store.Get<TankData>("fisheries", 1)!.KeepCount = 10;
 
-        await Assert.That(_store.ToXml()).IsNull();
+        await Assert.That(_store.Get<TankData>("fisheries", 1)!.KeepCount).IsEqualTo(6);
     }
 
     [Test]
-    public async Task An_element_a_save_cannot_hold_is_refused_and_leaves_the_rest_saveable()
+    public async Task A_thing_holds_one_object_per_class()
     {
-        _store.Set("fisheries", 1, "Rules", Rules());
+        _store.Set("fisheries", 1, Tank());
+        _store.Set("fisheries", 1, new Label { Text = "Tank" });
+        _store.Set("fisheries", 1, Tank(8));
 
-        Assert.Throws<ArgumentException>(() => _store.Set("fisheries", 1, "Rules", new XElement("Rules", new XElement("Rule", "a\0b"))));
-        Assert.Throws<ArgumentException>(() => _store.Set("fisheries", 1, "Rules", new XElement("Rules", new XAttribute("Name", "\ud800"))));
-        Assert.Throws<ArgumentException>(() => _store.Set("fisheries", 1, "Rules", new XElement("Rules", new XAttribute("xmlns", "other"))));
+        ModSaveStore loaded = Reload(_store);
 
-        await Assert.That(XNode.DeepEquals(Reload(_store).Get("fisheries", 1, "Rules"), Rules())).IsTrue();
+        await Assert.That(loaded.Get<TankData>("fisheries", 1)!.KeepCount).IsEqualTo(8);
+        await Assert.That(loaded.Get<Label>("fisheries", 1)!.Text).IsEqualTo("Tank");
+        await Assert.That(XElement.Parse(Written(loaded)).Descendants("ThingData").Single().Elements().Count()).IsEqualTo(2);
     }
 
     [Test]
-    public async Task The_store_keeps_its_own_copy_of_an_element()
+    public async Task Data_is_separate_per_mod_and_per_thing()
     {
-        XElement rules = Rules();
-        _store.Set("fisheries", 1, "Rules", rules);
-        rules.RemoveAll();
-        _store.Get("fisheries", 1, "Rules")!.RemoveAll();
+        _store.Set("first", 1, Tank(1));
+        _store.Set("second", 1, Tank(2));
+        _store.Set("first", 2, Tank(3));
 
-        await Assert.That(XNode.DeepEquals(_store.Get("fisheries", 1, "Rules"), Rules())).IsTrue();
+        ModSaveStore loaded = Reload(_store);
+
+        await Assert.That(loaded.Get<TankData>("first", 1)!.KeepCount).IsEqualTo(1);
+        await Assert.That(loaded.Get<TankData>("second", 1)!.KeepCount).IsEqualTo(2);
+        await Assert.That(loaded.Get<TankData>("first", 2)!.KeepCount).IsEqualTo(3);
+        await Assert.That(loaded.Get<TankData>("second", 2)).IsNull();
     }
 
     [Test]
-    public async Task A_scalar_read_of_an_element_gives_the_default()
+    public async Task Data_that_does_not_match_the_class_reads_as_none_and_is_kept()
     {
-        _store.Set("fisheries", 1, "Rules", Rules());
+        const string Entry = """<TorpediaML Format="2"><Mods><Mod Id="fisheries"><ThingData Id="1"><TankData KeepCount="many" /></ThingData></Mod></Mods></TorpediaML>""";
+        ModSaveStore loaded = Read(Entry);
 
-        await Assert.That(_store.Get("fisheries", 1, "Rules", "none")).IsEqualTo("none");
+        await Assert.That(loaded.Get<TankData>("fisheries", 1)).IsNull();
+        await Assert.That(XNode.DeepEquals(XElement.Parse(Written(loaded)), XElement.Parse(Entry))).IsTrue();
     }
 
     [Test]
-    public async Task Setting_a_key_replaces_the_other_kind()
+    public async Task Data_of_a_mod_that_is_not_loaded_is_written_back()
     {
-        _store.Set("fisheries", 1, "Rules", 6);
-        _store.Set("fisheries", 1, "Rules", Rules());
+        ModSaveStore loaded = Read("""<TorpediaML Format="2"><Mods><Mod Id="absent"><ThingData Id="7"><Unknown Kept="yes"><Rule Id="a" /></Unknown></ThingData></Mod></Mods></TorpediaML>""");
+        loaded.Set("present", 7, Tank());
 
-        await Assert.That(_store.Get("fisheries", 1, "Rules", 4)).IsEqualTo(4);
-        await Assert.That(Written(_store)).DoesNotContain("Rules=");
+        XElement saved = XElement.Parse(Written(Reload(loaded)));
 
-        _store.Set("fisheries", 1, "Rules", 8);
-
-        await Assert.That(_store.Get("fisheries", 1, "Rules")).IsNull();
-        await Assert.That(Reload(_store).Get("fisheries", 1, "Rules", 4)).IsEqualTo(8);
+        await Assert.That(saved.Descendants("Unknown").Single().ToString(SaveOptions.DisableFormatting)).IsEqualTo("""<Unknown Kept="yes"><Rule Id="a" /></Unknown>""");
     }
 
     [Test]
@@ -210,10 +165,10 @@ public sealed class ModSaveStoreTests : IDisposable
         try
         {
             System.Globalization.CultureInfo.CurrentCulture = new("de-DE");
-            _store.Set("fisheries", 1, "speed", 1.5f);
+            _store.Set("fisheries", 1, new TankData { Depth = 1.5f });
             System.Globalization.CultureInfo.CurrentCulture = new("en-GB");
 
-            await Assert.That(Reload(_store).Get("fisheries", 1, "speed", 0f)).IsEqualTo(1.5f);
+            await Assert.That(Reload(_store).Get<TankData>("fisheries", 1)!.Depth).IsEqualTo(1.5f);
         }
         finally
         {
@@ -222,61 +177,55 @@ public sealed class ModSaveStoreTests : IDisposable
     }
 
     [Test]
-    public async Task Values_are_separate_per_mod_and_per_thing()
+    public async Task A_class_that_cannot_be_serialized_is_refused()
     {
-        _store.Set("first", 1, "count", 1);
-        _store.Set("second", 1, "count", 2);
-        _store.Set("first", 2, "count", 3);
+        Assert.Throws<ArgumentException>(() => _store.Set("fisheries", 1, new NoConstructor(1)));
+        Assert.Throws<ArgumentException>(() => _store.Set("fisheries", 1, new Hidden()));
 
-        ModSaveStore loaded = Reload(_store);
-
-        await Assert.That(loaded.Get("first", 1, "count", 0)).IsEqualTo(1);
-        await Assert.That(loaded.Get("second", 1, "count", 0)).IsEqualTo(2);
-        await Assert.That(loaded.Get("first", 2, "count", 0)).IsEqualTo(3);
-        await Assert.That(loaded.Get("second", 2, "count", 0)).IsEqualTo(0);
+        await Assert.That(_store.ToXml()).IsNull();
     }
 
     [Test]
-    public async Task Values_of_a_mod_that_is_not_loaded_are_written_back()
+    public async Task Text_a_save_cannot_hold_is_refused_and_leaves_the_rest_saveable()
     {
-        ModSaveStore loaded = Read("""<TorpediaML Format="2"><Mods><Mod Id="absent"><ThingData Id="7" k="kept"><Rules><Rule Id="a" /></Rules></ThingData></Mod></Mods></TorpediaML>""");
-        loaded.Set("present", 7, "k", 1);
+        _store.Set("fisheries", 1, new Label { Text = "Tank" });
 
-        ModSaveStore saved = Reload(loaded);
+        foreach (string text in new[] { "a\0b", "\ud800" })
+        {
+            Assert.Throws<ArgumentException>(() => _store.Set("fisheries", 1, new Label { Text = text }));
+            Assert.Throws<ArgumentException>(() => _store.Set("fisheries", 1, new TankData { Rules = [new Rule { Note = text }] }));
+        }
 
-        await Assert.That(saved.Get("absent", 7, "k", "")).IsEqualTo("kept");
-        await Assert.That(saved.Get("absent", 7, "Rules")!.ToString(SaveOptions.DisableFormatting)).IsEqualTo("""<Rules><Rule Id="a" /></Rules>""");
-    }
-
-    [Test]
-    public async Task A_value_of_another_kind_gives_the_default()
-    {
-        _store.Set("fisheries", 1, "count", "many");
-
-        await Assert.That(_store.Get("fisheries", 1, "count", 4)).IsEqualTo(4);
+        await Assert.That(Reload(_store).Get<Label>("fisheries", 1)!.Text).IsEqualTo("Tank");
+        await Assert.That(Reload(_store).Get<TankData>("fisheries", 1)).IsNull();
     }
 
     [Test]
     public async Task A_thing_with_no_id_keeps_nothing()
     {
-        _store.Set("fisheries", 0, "count", 6);
-        _store.Set("fisheries", 0, "Rules", Rules());
+        _store.Set("fisheries", 0, Tank());
 
-        await Assert.That(_store.Get("fisheries", 0, "Rules")).IsNull();
-        await Assert.That(_store.Get("fisheries", 0, "count", 4)).IsEqualTo(4);
+        await Assert.That(_store.Get<TankData>("fisheries", 0)).IsNull();
         await Assert.That(_store.ToXml()).IsNull();
     }
 
     [Test]
-    public async Task Nothing_is_held_when_saves_cannot_carry_the_values()
+    public async Task Nothing_is_held_when_saves_cannot_carry_the_data()
     {
         ModSaveStore store = new(kept: false);
 
-        store.Set("fisheries", 1, "count", 6);
-        store.Set("fisheries", 1, "Rules", Rules());
+        store.Set("fisheries", 1, Tank());
 
         await Assert.That(store.ToXml()).IsNull();
-        await Assert.That(store.Get("fisheries", 1, "count", 4)).IsEqualTo(4);
+        await Assert.That(store.Get<TankData>("fisheries", 1)).IsNull();
+    }
+
+    [Test]
+    public async Task A_preview_entry_reads_as_empty()
+    {
+        ModSaveStore loaded = Read("""<TorpediaML Version="1"><Mod Id="fisheries"><Thing Id="524"><Value Key="keepCount">6</Value></Thing></Mod></TorpediaML>""");
+
+        await Assert.That(loaded.ToXml()).IsNull();
     }
 
     [Test]
@@ -316,22 +265,9 @@ public sealed class ModSaveStoreTests : IDisposable
     }
 
     [Test]
-    public async Task Text_a_save_cannot_hold_is_refused_and_leaves_the_rest_saveable()
-    {
-        _store.Set("fisheries", 1, "name", "Tank");
-
-        Assert.Throws<ArgumentException>(() => _store.Set("fisheries", 1, "name", "a\0b"));
-        Assert.Throws<ArgumentException>(() => _store.Set("fisheries", 1, "a\0b", 1));
-
-        await Assert.That(Reload(_store).Get("fisheries", 1, "name", "")).IsEqualTo("Tank");
-    }
-
-    [Test]
     [Arguments("<TorpediaML")]
-    [Arguments("""<TorpediaML><Mod Id="m"><Thing Id="x"><Value Key="k">1</Value></Thing></Mod></TorpediaML>""")]
-    [Arguments("""<TorpediaML><Mod><Thing Id="1"><Value Key="k">1</Value></Thing></Mod></TorpediaML>""")]
-    [Arguments("""<TorpediaML Format="2"><Mods><Mod Id="m"><ThingData Id="x" k="1" /></Mod></Mods></TorpediaML>""")]
-    [Arguments("""<TorpediaML Format="2"><Mods><Mod><ThingData Id="1" k="1" /></Mod></Mods></TorpediaML>""")]
+    [Arguments("""<TorpediaML Format="2"><Mods><Mod Id="m"><ThingData Id="x" /></Mod></Mods></TorpediaML>""")]
+    [Arguments("""<TorpediaML Format="2"><Mods><Mod><ThingData Id="1" /></Mod></Mods></TorpediaML>""")]
     public void A_damaged_entry_is_reported(string xml) => Assert.Throws<Exception>(() => Read(xml));
 
     [Test]
@@ -345,4 +281,52 @@ public sealed class ModSaveStoreTests : IDisposable
 
         await Assert.That(SaveDataHooks.Read(path).ToXml()).IsNull();
     }
+
+    public enum Mode
+    {
+        Manual,
+        Auto,
+    }
+
+    public sealed class TankData
+    {
+        [XmlAttribute]
+        public int KeepCount { get; set; }
+
+        [XmlAttribute]
+        public Mode Mode { get; set; }
+
+        [XmlAttribute]
+        [System.ComponentModel.DefaultValue(0f)]
+        public float Depth { get; set; }
+
+        [XmlArray("Rules")]
+        [XmlArrayItem("Rule")]
+        public List<Rule> Rules { get; set; } = [];
+    }
+
+    public sealed class Rule
+    {
+        [XmlAttribute]
+        public string Id { get; set; } = "";
+
+        [XmlAttribute]
+        public bool Enabled { get; set; }
+
+        public string? Note { get; set; }
+    }
+
+    [XmlRoot("Name")]
+    public sealed class Label
+    {
+        [XmlAttribute]
+        public string Text { get; set; } = "";
+    }
+
+    public sealed class NoConstructor(int value)
+    {
+        public int Value { get; set; } = value;
+    }
+
+    private sealed class Hidden;
 }

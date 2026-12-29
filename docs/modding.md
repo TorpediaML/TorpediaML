@@ -194,15 +194,13 @@ public sealed class ModSetting<T>
 }
 ```
 
-Its save data, with a `Get` and a `Set` each for `int`, `float`, `bool` and `string`, and a pair for `XElement`:
+Its save data, kept as a class of your own:
 
 ```csharp
 public sealed class ModSaveData
 {
-    public int Get(Thing thing, string key, int defaultValue);
-    public void Set(Thing thing, string key, int value);
-    public XElement? Get(Thing thing, string key);            // a copy, or null when there is none
-    public void Set(Thing thing, string key, XElement value); // the element must be named by the key
+    public T? Get<T>(Thing thing) where T : class;            // a new object, or null when there is none
+    public void Set<T>(Thing thing, T data) where T : class;  // as data is at this call
 }
 ```
 
@@ -284,57 +282,68 @@ save is loaded.
 
 ### Save data
 
-`context.SaveData` keeps your own values for a thing, such as a device or an item, inside the player's save. They
-follow the save through autosaves, rollbacks and copies:
+`context.SaveData` keeps your own data for a thing, such as a device or an item, inside the player's save. It follows
+the save through autosaves, rollbacks and copies. The data is a class of your own, public and with a parameterless
+constructor, laid out with the `System.Xml.Serialization` attributes as the game lays out its own saves: values in
+attributes, names in PascalCase, `Id` to tell rows apart, and child elements for nesting.
 
 ```csharp
-context.SaveData.Set(tank, "KeepCount", 6);
-int keep = context.SaveData.Get(tank, "KeepCount", defaultValue: 4);
+public sealed class TankData
+{
+    [XmlAttribute] public int KeepCount { get; set; } = 4;
+    [XmlAttribute] public string Mode { get; set; } = "Auto";
+    [XmlArray("Rules")] [XmlArrayItem("Rule")] public List<Rule> Rules { get; set; } = [];
+}
+
+public sealed class Rule
+{
+    [XmlAttribute] public string Id { get; set; } = "";
+    [XmlAttribute] public bool Enabled { get; set; }
+}
 ```
 
-- Save data needs TorpediaML 0.7.0, so set `required_version = "0.7.0"` or later in your `mod.toml`.
-- Values are `int`, `float`, `bool`, `string` or `XElement`. They belong to your mod, so another mod can use the same
-  key.
-- `XElement` values need a TorpediaML newer than `0.7.0-preview.1`.
-- A key must be an XML name, so no spaces and no digit first, and not `Id` or `xmlns`. `Set` throws
-  `ArgumentException` otherwise.
-- A key holds one value. Setting a scalar removes an element of that key, and the other way round.
-- `Get` returns the default when there is no value, or when it is of another kind, which also writes a WARN line. The
-  element `Get` returns null when there is no element.
-- Use both on the game's main thread, once the thing has its id. A loading thing has it from `DeserializeSave` on, and
-  a new one when `ThingCreator` returns it. Before that `Set` keeps nothing and `Get` returns the default, with a WARN
-  line.
-- `Set` reaches the file the next time the game saves.
-- Values stay in the save when your mod is turned off or removed, and when the thing is gone.
-
-For structured data, such as a list of rules, store an element. Lay it out as the game lays out its own saves: values
-in attributes, names in PascalCase, `Id` to tell rows apart, and child elements for nesting.
+Load it once, and set it again each time you change it:
 
 ```csharp
-context.SaveData.Set(tank, "Rules",
-    new XElement("Rules",
-        new XElement("Rule", new XAttribute("Id", "a"), new XAttribute("Enabled", true),
-            new XElement("When", new XAttribute("Signal", "Depth"), new XAttribute("Above", 40)))));
+TankData data = context.SaveData.Get<TankData>(tank) ?? new TankData();
 
-XElement? rules = context.SaveData.Get(tank, "Rules");
+data.KeepCount = 6;
+data.Rules.Add(new Rule { Id = "a", Enabled = true });
+context.SaveData.Set(tank, data);
 ```
 
 In the save that is:
 
 ```xml
-<ThingData Id="524" KeepCount="6">
-  <Rules>
-    <Rule Id="a" Enabled="true">
-      <When Signal="Depth" Above="40" />
-    </Rule>
-  </Rules>
+<ThingData Id="524">
+  <TankData KeepCount="6" Mode="Auto">
+    <Rules>
+      <Rule Id="a" Enabled="true" />
+    </Rules>
+  </TankData>
 </ThingData>
 ```
 
-- `Set` and `Get` copy the element, so changing yours afterwards changes nothing until you `Set` it again.
-- Text that is only spaces inside an element is not kept. Put such a value in an attribute.
+- Save data needs TorpediaML 0.7.0, so set `required_version = "0.7.0"` or later in your `mod.toml`.
+- A thing holds one object of each class for your mod. Another mod's classes do not clash with yours.
+- The element is named by the class's XML root name, which is the class name unless `[XmlRoot]` gives another. Data
+  saved under one name is not found under another, and two classes with the same name replace each other.
+- `Set` takes the object as it is at that call, so changing it afterwards changes nothing until you `Set` it again. It
+  throws `ArgumentException` when the class cannot be serialized or holds a character XML cannot hold.
+- `Get` returns a new object each call, or null when there is none. A member the save lacks keeps the value your
+  constructor gives it, and one the class lacks is ignored. When the save does not read as your class, for example
+  after you changed a number to text or the reverse, `Get` returns null with a WARN line. The save keeps that data
+  until you `Set` the class again.
+- A string that is only spaces is not kept when it is written as an element. Put such a value in an attribute.
+- Use both on the game's main thread, once the thing has its id. A loading thing has it from `DeserializeSave` on, and
+  a new one when `ThingCreator` returns it. Before that `Set` keeps nothing and `Get` returns null, with a WARN line.
+- `Set` reaches the file the next time the game saves.
+- The data stays in the save when your mod is turned off or removed, and when the thing is gone.
 
-They are lost when:
+A mod built against `0.7.0-preview.1` that uses the calls with a key does not work on a newer TorpediaML: move it to
+a data class and build it again. The values it saved are not read, and the next save drops them.
+
+It is lost when:
 
 - the save is written by the game without TorpediaML, or with a TorpediaML from before this feature
 - the save is written again by `0.7.0-preview.1` after a newer TorpediaML has saved it
@@ -364,7 +373,7 @@ a value through an `out` parameter must be a prefix: Harmony resets `out` parame
 
 - All mods load into one context. Two mods that carry different versions of the same library get whichever
   loaded first.
-- Mods cannot add new save data types to the game's own save files. Use [save data](#save-data) for values of your own.
+- Mods cannot add new save data types to the game's own save files. Use [save data](#save-data) for data of your own.
 - A game update can move or rename what a patch targets. Rebuild against freshly extracted assemblies.
 
 ## The sample in this repository
