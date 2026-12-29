@@ -1,6 +1,6 @@
 using System.Linq.Expressions;
 using System.Reflection;
-using System.Xml.Linq;
+using System.Xml.Serialization;
 using Brutal.ImGuiApi.Abstractions;
 using HarmonyLib;
 using Torpedia;
@@ -11,8 +11,7 @@ using TorpediaML;
 namespace SaveTest;
 
 /// <summary>
-/// A code mod that keeps a number and a nested element for a thing in the save, driven by the in-game tests through console
-/// commands.
+/// A code mod that keeps a data class for a thing in the save, driven by the in-game tests through console commands.
 /// </summary>
 public sealed class SaveTestMod : ITorpediaMod
 {
@@ -34,6 +33,8 @@ public sealed class SaveTestMod : ITorpediaMod
 
     private static void Say(string text) => Brutal.Logging.DefaultCategory.Log.Info("save data test: " + text, nameof(Say), nameof(SaveTestMod), 0);
 
+    private static TankData Load(Thing thing) => _data.Get<TankData>(thing) ?? new TankData();
+
     [TerminalAction("savedatafirst", "print the id of the vessel's first device or crew member, or the first item: savedatafirst <device|crew|item>")]
     private static void First(string kind)
     {
@@ -53,24 +54,27 @@ public sealed class SaveTestMod : ITorpediaMod
     [TerminalAction("savedataset", "keep a number for a thing: savedataset <thing id> <value>")]
     private static void Set(long thing, int value)
     {
-        _data.Set(Thing.Referencables[thing], "count", value);
+        TankData data = Load(Thing.Referencables[thing]);
+        data.Count = value;
+        _data.Set(Thing.Referencables[thing], data);
         Say($"set {thing} to {value}");
     }
 
     [TerminalAction("savedataget", "print the number kept for a thing: savedataget <thing id>")]
-    private static void Get(long thing) => Say($"{thing} holds {_data.Get(Thing.Referencables[thing], "count", -1)}");
+    private static void Get(long thing) => Say($"{thing} holds {Load(Thing.Referencables[thing]).Count}");
 
-    [TerminalAction("savedatasetrules", "keep a nested element for a thing: savedatasetrules <thing id> <depth>")]
+    [TerminalAction("savedatasetrules", "keep a nested list for a thing: savedatasetrules <thing id> <depth>")]
     private static void SetRules(long thing, int depth)
     {
-        _data.Set(Thing.Referencables[thing], "Rules",
-            new XElement("Rules", new XElement("Rule", new XAttribute("Id", "a"), new XElement("When", new XAttribute("Above", depth)))));
+        TankData data = Load(Thing.Referencables[thing]);
+        data.Rules = [new Rule { Id = "a", When = new When { Above = depth } }];
+        _data.Set(Thing.Referencables[thing], data);
         Say($"set rules of {thing}");
     }
 
-    [TerminalAction("savedatarules", "print the element kept for a thing: savedatarules <thing id>")]
+    [TerminalAction("savedatarules", "print the rules kept for a thing: savedatarules <thing id>")]
     private static void Rules(long thing) =>
-        Say($"{thing} rules {_data.Get(Thing.Referencables[thing], "Rules")?.ToString(SaveOptions.DisableFormatting) ?? "none"}");
+        Say($"{thing} rules {string.Join(" ", Load(Thing.Referencables[thing]).Rules.Select(rule => $"{rule.Id} above {rule.When?.Above}"))}");
 
     [TerminalAction("savedataplay", "count some minutes as played, for the autosave timer: savedataplay <minutes>")]
     private static void Play(int minutes)
@@ -85,10 +89,34 @@ public sealed class SaveTestMod : ITorpediaMod
     {
         private static void Postfix(Device __instance)
         {
-            if (_data.Get(__instance, "count", -1) is int count and not -1)
+            if (_data.Get<TankData>(__instance) is { } data)
             {
-                Say($"{__instance.ReferenceId} loading with {count}");
+                Say($"{__instance.ReferenceId} loading with {data.Count}");
             }
         }
     }
+}
+
+public sealed class TankData
+{
+    [XmlAttribute]
+    public int Count { get; set; } = -1;
+
+    [XmlArray("Rules")]
+    [XmlArrayItem("Rule")]
+    public List<Rule> Rules { get; set; } = [];
+}
+
+public sealed class Rule
+{
+    [XmlAttribute]
+    public string Id { get; set; } = "";
+
+    public When? When { get; set; }
+}
+
+public sealed class When
+{
+    [XmlAttribute]
+    public int Above { get; set; }
 }

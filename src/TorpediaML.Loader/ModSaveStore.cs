@@ -1,104 +1,89 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text;
 using System.Xml;
 using System.Xml.Linq;
+using System.Xml.Serialization;
 
 namespace TorpediaML;
 
 /// <summary>
-/// The values mods keep for things in one world, and their XML form in a save. They are held as XML, so those of a mod
-/// that is not loaded are written back as they were read.
+/// The data mods keep for things in one world, and its XML form in a save. It is held as XML, so that of a mod that is
+/// not loaded is written back as it was read.
 /// </summary>
-/// <param name="kept">False when saves cannot carry the values, so none are held and every read gives its default.</param>
+/// <param name="kept">False when saves cannot carry the data, so none is held and every read gives null.</param>
 internal sealed class ModSaveStore(bool kept = true)
 {
-    // One element per mod and thing, holding a scalar as an attribute and a structured value as a child, each named by its
-    // key. The thing's id is added when the entry is written, so no key can read it.
+    // One serializer per type, as making one generates code.
+    private static readonly ConcurrentDictionary<Type, XmlSerializer> _serializers = [];
+
+    // An empty name stops the serializer declaring xsi and xsd.
+    private static readonly XmlSerializerNamespaces _noNamespaces = new([XmlQualifiedName.Empty]);
+
+    // Entitize keeps a carriage return in a value, which a reader otherwise turns into a line feed.
+    private static readonly XmlWriterSettings _writing = new() { Indent = true, Encoding = new UTF8Encoding(false), NewLineHandling = NewLineHandling.Entitize };
+
+    // One <ThingData> per mod and thing, holding one child per class. The thing's id is added when the entry is written.
     private readonly Dictionary<(string ModId, long ThingId), XElement> _things = [];
 
-    // One line per mod and key: a mod may read a value every frame.
-    private readonly HashSet<(string ModId, string Key)> _warned = [];
+    // One line per mod and class: a mod may read its data every frame.
+    private readonly HashSet<(string ModId, string Name)> _warned = [];
 
-    public void Set(string modId, long thingId, string key, IConvertible value)
+    public void Set<T>(string modId, long thingId, T data) where T : class
     {
-        VerifyKey(key);
-        ArgumentNullException.ThrowIfNull(value);
-        // The game writes its booleans in lower case.
-        string text = value is bool flag ? XmlConvert.ToString(flag) : value.ToString(CultureInfo.InvariantCulture);
-        // One character XML cannot hold would fail the whole entry at save time, with every mod's values in it.
-        try
+        ArgumentNullException.ThrowIfNull(data);
+        XElement element = Serialize(data);
+        if (!kept)
         {
-            XmlConvert.VerifyXmlChars(text);
+            Warn(modId, typeof(T).Name, "is not kept: TorpediaML cannot keep mod data in saves on this version of the game");
+            return;
         }
-        catch (XmlException e)
+        if (thingId <= 0)
         {
-            throw Refused(key, e);
+            Warn(modId, typeof(T).Name, "was set on a thing that has no id yet and is not kept");
+            return;
         }
-        if (Writable(modId, thingId, key) is XElement data)
+        if (!_things.TryGetValue((modId, thingId), out XElement? thing))
         {
-            data.Elements(key).Remove();
-            data.SetAttributeValue(key, text);
+            _things[(modId, thingId)] = thing = new XElement("ThingData");
         }
+        thing.Elements(element.Name).Remove();
+        thing.Add(element);
     }
 
-    public void Set(string modId, long thingId, string key, XElement value)
+    public T? Get<T>(string modId, long thingId) where T : class
     {
-        VerifyKey(key);
-        ArgumentNullException.ThrowIfNull(value);
-        if (value.Name != key)
+        if (thingId <= 0)
         {
-            throw new ArgumentException($"The element stored under '{key}' must be named '{key}', not '{value.Name}'.", nameof(value));
+            Warn(modId, typeof(T).Name, "was read from a thing that has no id yet");
+            return null;
         }
-        XElement copy = new(value);
-        // Writing it out finds what would fail the whole entry at save time, anywhere in the element.
+        if (!_things.TryGetValue((modId, thingId), out XElement? thing))
+        {
+            return null;
+        }
         try
         {
-            using XmlWriter writer = XmlWriter.Create(Stream.Null);
-            copy.WriteTo(writer);
-        }
-        catch (Exception e) when (e is ArgumentException or XmlException)
-        {
-            throw Refused(key, e);
-        }
-        if (Writable(modId, thingId, key) is XElement data)
-        {
-            data.Attribute(key)?.Remove();
-            data.Elements(key).Remove();
-            data.Add(copy);
-        }
-    }
-
-    public T Get<T>(string modId, long thingId, string key, T defaultValue) where T : IParsable<T>
-    {
-        if (Readable(modId, thingId, key) is not XElement data)
-        {
-            return defaultValue;
-        }
-        // Names are compared as text, as a read may ask for a key that is not an XML name.
-        if (data.Attributes().FirstOrDefault(attribute => attribute.Name.ToString() == key) is not XAttribute attribute)
-        {
-            if (Child(data, key) is not null)
+            XmlSerializer serializer = Serializer(typeof(T));
+            foreach (XElement element in thing.Elements())
             {
-                Warn(modId, key, $"holds an element, which is not a {typeof(T).Name}, using the default");
+                using XmlReader reader = element.CreateReader();
+                // True for the element named by the class's XML root name.
+                if (serializer.CanDeserialize(reader))
+                {
+                    return (T?)serializer.Deserialize(reader);
+                }
             }
-            return defaultValue;
         }
-        if (T.TryParse(attribute.Value, CultureInfo.InvariantCulture, out T? value))
+        catch (InvalidOperationException e)
         {
-            return value;
+            Warn(modId, typeof(T).Name, "could not be read: " + e.GetBaseException().Message);
         }
-        Warn(modId, key, $"holds '{attribute.Value}', which is not a {typeof(T).Name}, using the default");
-        return defaultValue;
+        return null;
     }
 
     /// <summary>
-    /// A copy of the element stored under the key, or null when there is none.
-    /// </summary>
-    public XElement? Get(string modId, long thingId, string key) =>
-        Readable(modId, thingId, key) is XElement data && Child(data, key) is XElement child ? new XElement(child) : null;
-
-    /// <summary>
-    /// The save entry's content, or null when there is no value to save.
+    /// The save entry's content, or null when there is no data to save.
     /// </summary>
     public byte[]? ToXml()
     {
@@ -112,10 +97,9 @@ internal sealed class ModSaveStore(bool kept = true)
                 group thing by thing.Key.ModId into mod
                 select new XElement("Mod", new XAttribute("Id", mod.Key),
                     from thing in mod
-                    select new XElement("ThingData", new XAttribute("Id", thing.Key.ThingId), thing.Value.Attributes(), thing.Value.Elements()))));
+                    select new XElement("ThingData", new XAttribute("Id", thing.Key.ThingId), thing.Value.Elements()))));
         using MemoryStream stream = new();
-        // Entitize keeps a carriage return in a value, which a reader otherwise turns into a line feed.
-        using (XmlWriter writer = XmlWriter.Create(stream, new XmlWriterSettings { Indent = true, Encoding = new UTF8Encoding(false), NewLineHandling = NewLineHandling.Entitize }))
+        using (XmlWriter writer = XmlWriter.Create(stream, _writing))
         {
             root.Save(writer);
         }
@@ -127,99 +111,50 @@ internal sealed class ModSaveStore(bool kept = true)
     public static ModSaveStore Read(Stream xml)
     {
         ModSaveStore store = new();
-        // Whitespace is not preserved, as the file's indentation would become part of each structured value.
+        // Whitespace is not preserved, as the file's indentation would become part of each mod's data.
         XElement root = XElement.Load(xml);
         foreach (XElement thing in root.Elements("Mods").Elements("Mod").Elements("ThingData"))
         {
-            (string, long) id = (Attribute(thing.Parent!, "Id"), ThingId(thing));
-            XElement data = new("ThingData", thing.Attributes().Where(attribute => attribute.Name != "Id"), thing.Elements());
-            if (data.HasAttributes || data.HasElements)
+            (string, long) id = (Attribute(thing.Parent!, "Id"), long.Parse(Attribute(thing, "Id"), CultureInfo.InvariantCulture));
+            if (thing.HasElements)
             {
-                store._things[id] = data;
+                store._things[id] = new XElement("ThingData", thing.Elements());
             }
-        }
-        // The form of 0.7.0-preview.1, with a text value per key.
-        foreach (XElement value in root.Elements("Mod").Elements("Thing").Elements("Value"))
-        {
-            string modId = Attribute(value.Parent!.Parent!, "Id");
-            long thingId = ThingId(value.Parent!);
-            string key = Attribute(value, "Key");
-            try
-            {
-                VerifyKey(key);
-            }
-            catch (ArgumentException)
-            {
-                store.Warn(modId, key, "is not a usable key and is dropped");
-                continue;
-            }
-            store.Writable(modId, thingId, key)?.SetAttributeValue(key, value.Value);
         }
         return store;
     }
 
-    // A key names an attribute or an element. Id is the thing's own, and xmlns would declare a namespace.
-    private static void VerifyKey(string key)
+    private static XmlSerializer Serializer(Type type) => _serializers.GetOrAdd(type, static type => new XmlSerializer(type));
+
+    // Written out and read back, so that what a save cannot hold is refused here and not at save time, where it would fail
+    // the whole entry with every mod's data in it. The element is then the one a load gives.
+    private static XElement Serialize<T>(T data) where T : class
     {
-        ArgumentException.ThrowIfNullOrEmpty(key);
         try
         {
-            XmlConvert.VerifyNCName(key);
+            using MemoryStream stream = new();
+            using (XmlWriter writer = XmlWriter.Create(stream, _writing))
+            {
+                Serializer(typeof(T)).Serialize(writer, data, _noNamespaces);
+            }
+            stream.Position = 0;
+            return XElement.Load(stream);
         }
-        catch (XmlException e)
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException or XmlException)
         {
-            throw Refused(key, e);
-        }
-        if (key is "Id" or "xmlns")
-        {
-            throw new ArgumentException($"'{key}' cannot be a key.");
+            // The serializer's own message only says that it failed. The cause is inside it.
+            throw new ArgumentException($"A save cannot hold this {typeof(T).Name}: {e.GetBaseException().Message}", nameof(data), e);
         }
     }
-
-    private static ArgumentException Refused(string key, Exception e) => new($"A save cannot hold '{key}': {e.Message}", e);
-
-    private static XElement? Child(XElement data, string key) => data.Elements().FirstOrDefault(element => element.Name.ToString() == key);
-
-    // The element to store a value in, or null with a WARN line when the value cannot be kept.
-    private XElement? Writable(string modId, long thingId, string key)
-    {
-        if (!kept)
-        {
-            Warn(modId, key, "is not kept: TorpediaML cannot keep mod values in saves on this version of the game");
-            return null;
-        }
-        if (thingId <= 0)
-        {
-            Warn(modId, key, "was set on a thing that has no id yet and is not kept");
-            return null;
-        }
-        if (!_things.TryGetValue((modId, thingId), out XElement? data))
-        {
-            _things[(modId, thingId)] = data = new XElement("ThingData");
-        }
-        return data;
-    }
-
-    private XElement? Readable(string modId, long thingId, string key)
-    {
-        if (thingId <= 0)
-        {
-            Warn(modId, key, "was read from a thing that has no id yet, using the default");
-            return null;
-        }
-        return _things.GetValueOrDefault((modId, thingId));
-    }
-
-    private static long ThingId(XElement thing) => long.Parse(Attribute(thing, "Id"), CultureInfo.InvariantCulture);
 
     private static string Attribute(XElement element, string name) =>
         element.Attribute(name)?.Value ?? throw new FormatException($"<{element.Name}> has no {name}.");
 
-    private void Warn(string modId, string key, string problem)
+    private void Warn(string modId, string name, string problem)
     {
-        if (_warned.Add((modId, key)))
+        if (_warned.Add((modId, name)))
         {
-            LogFile.Warn($"save data '{key}' {problem}", modId);
+            LogFile.Warn($"save data '{name}' {problem}", modId);
         }
     }
 }

@@ -86,7 +86,7 @@ public sealed class ModSaveDataTests(GameSession game)
     }
 
     [Test]
-    public async Task A_nested_element_is_still_there_after_the_game_is_restarted()
+    public async Task A_nested_list_is_still_there_after_the_game_is_restarted()
     {
         await game.NewGame();
         string device = await FirstDevice();
@@ -97,7 +97,7 @@ public sealed class ModSaveDataTests(GameSession game)
         await game.Load();
 
         string rules = (await game.Ask($"savedatarules {device}", $"{device} rules (.+)")).Groups[1].Value;
-        await Assert.That(rules).IsEqualTo("""<Rules><Rule Id="a"><When Above="40" /></Rule></Rules>""");
+        await Assert.That(rules).IsEqualTo("a above 40");
     }
 
     [Test]
