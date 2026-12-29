@@ -86,6 +86,21 @@ public sealed class ModSaveDataTests(GameSession game)
     }
 
     [Test]
+    public async Task A_nested_element_is_still_there_after_the_game_is_restarted()
+    {
+        await game.NewGame();
+        string device = await FirstDevice();
+        await game.Ask($"savedatasetrules {device} 40", $"set rules of {device}");
+        await game.Save();
+
+        await game.Restart();
+        await game.Load();
+
+        string rules = (await game.Ask($"savedatarules {device}", $"{device} rules (.+)")).Groups[1].Value;
+        await Assert.That(rules).IsEqualTo("""<Rules><Rule Id="a"><When Above="40" /></Rule></Rules>""");
+    }
+
+    [Test]
     public async Task A_timed_autosave_has_the_values_of_its_moment()
     {
         await game.NewGame();
