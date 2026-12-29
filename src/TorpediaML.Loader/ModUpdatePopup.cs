@@ -363,9 +363,13 @@ internal sealed class ModUpdatePopup : Popup
             ModInstall.Unstage(root, update.Id);
             string zip = Path.Combine(root, update.Id + ".zip");
             await ModInstall.Download(update.DownloadUrl, zip, percent => row.Percent = percent, cancel);
+            if (update.File is ListedFile listed)
+            {
+                ModInstall.Verify(zip, listed);
+            }
             ModInstall.Extract(zip, stage);
             File.Delete(zip);
-            (string? version, string? newAddress, string? required) = ModUpdates.ReadToml(File.ReadAllText(Path.Combine(stage, "mod.toml")));
+            (string? version, string? newAddress, string? required, bool index) = ModUpdates.ReadToml(File.ReadAllText(Path.Combine(stage, "mod.toml")));
             // The game reads a preview's version without its -preview.N, which ReadToml adds back to match the tag.
             ModFacts staged = GameMods.Staged(root, stage);
             staged = staged with { Version = version ?? staged.Version };
@@ -391,7 +395,10 @@ internal sealed class ModUpdatePopup : Popup
                 ModInstall.HasCode(installed),
                 ModInstall.HasCode(stage),
                 update.Address,
-                newAddress);
+                index ? null : newAddress,
+                leavesIndex: update.Address is null && !index,
+                update.Named,
+                update.ReleaseUrl);
             if (warning is not null && !await Ask(row, warning, cancel))
             {
                 throw new InvalidDataException("You skipped this update.");

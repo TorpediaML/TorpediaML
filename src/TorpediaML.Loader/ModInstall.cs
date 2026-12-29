@@ -2,6 +2,7 @@ using System.IO.Compression;
 using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
+using System.Security.Cryptography;
 using HarmonyLib;
 
 namespace TorpediaML;
@@ -102,6 +103,20 @@ internal static class ModInstall
         finally
         {
             response.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// Checks that <paramref name="file"/> is the file the mod index lists.
+    /// </summary>
+    /// <exception cref="InvalidDataException">Its size or SHA-256 differs.</exception>
+    internal static void Verify(string file, ListedFile listed)
+    {
+        using FileStream stream = File.OpenRead(file);
+        if (stream.Length != listed.Size
+            || !Convert.ToHexString(SHA256.HashData(stream)).Equals(listed.Sha256, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidDataException("The download is not the file listed in the mod index.");
         }
     }
 
@@ -234,16 +249,28 @@ internal static class ModInstall
     }
 
     /// <summary>
-    /// Returns what the player must accept before the update is used, or null when there is nothing to accept.
+    /// Returns what the player must accept before the update is used, or null when there is nothing to accept. An address
+    /// is null for a version that takes its updates from the mod index; <paramref name="leavesIndex"/> is true when the
+    /// installed version does and the update does not. <paramref name="named"/> is the address the installed version
+    /// names when the mod index lists the update, at <paramref name="release"/>, in another repository.
     /// </summary>
-    internal static string? Warning(string id, bool hadCode, bool hasCode, string address, string? newAddress)
+    internal static string? Warning(
+        string id, bool hadCode, bool hasCode, string? address, string? newAddress, bool leavesIndex, string? named = null, string? release = null)
     {
         List<string> warnings = [];
+        if (named is not null)
+        {
+            warnings.Add($"is listed in the mod index from {release}, not from {named}, which the installed version names");
+        }
         if (hasCode && !hadCode)
         {
             warnings.Add("adds code that runs on your computer, which the installed version does not have");
         }
-        if (newAddress is not null && newAddress != address)
+        if (leavesIndex)
+        {
+            warnings.Add("leaves the mod index, so its future updates are not checked against it");
+        }
+        else if (newAddress is not null && newAddress != address)
         {
             warnings.Add($"takes its future updates from {newAddress} and no longer from {address}");
         }

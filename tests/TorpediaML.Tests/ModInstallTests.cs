@@ -173,7 +173,42 @@ public sealed class ModInstallTests : IDisposable
     [Arguments(false, true, "https://github.com/x/r", "The update of botany adds code that runs on your computer, which the installed version does not have, and takes its future updates from https://github.com/x/r and no longer from https://github.com/o/r.")]
     public async Task Warning_names_added_code_and_a_changed_update_address(bool hadCode, bool hasCode, string? newAddress, string? warning)
     {
-        await Assert.That(ModInstall.Warning("botany", hadCode, hasCode, "https://github.com/o/r", newAddress)).IsEqualTo(warning);
+        await Assert.That(ModInstall.Warning("botany", hadCode, hasCode, "https://github.com/o/r", newAddress, leavesIndex: false)).IsEqualTo(warning);
+    }
+
+    [Test]
+    public async Task Warning_names_leaving_the_mod_index_instead_of_the_new_address()
+    {
+        await Assert.That(ModInstall.Warning("botany", true, true, null, "https://github.com/o/r", leavesIndex: true)).IsEqualTo("The update of botany leaves the mod index, so its future updates are not checked against it.");
+        await Assert.That(ModInstall.Warning("botany", true, true, null, null, leavesIndex: false)).IsNull();
+    }
+
+    [Test]
+    public async Task Warning_names_an_index_release_from_another_repository_than_the_installed_mod_names()
+    {
+        await Assert.That(ModInstall.Warning("botany", true, true, null, null, leavesIndex: false, "https://github.com/o/r", "https://github.com/x/r/releases/tag/0.2.0"))
+            .IsEqualTo("The update of botany is listed in the mod index from https://github.com/x/r/releases/tag/0.2.0, not from https://github.com/o/r, which the installed version names.");
+    }
+
+    [Test]
+    [Arguments("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", 3, true)]
+    [Arguments("BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD", 3, true)]
+    [Arguments("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", 4, false)]
+    [Arguments("ca7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", 3, false)]
+    [Arguments("", 3, false)]
+    public async Task Verify_accepts_only_the_listed_size_and_hash(string sha256, long size, bool accepted)
+    {
+        string file = Path.Combine(_folder, "botany.zip");
+        File.WriteAllText(file, "abc");
+
+        if (accepted)
+        {
+            await Assert.That(() => ModInstall.Verify(file, new ListedFile(sha256, size))).ThrowsNothing();
+        }
+        else
+        {
+            await Assert.That(() => ModInstall.Verify(file, new ListedFile(sha256, size))).Throws<InvalidDataException>();
+        }
     }
 
     [Test]
