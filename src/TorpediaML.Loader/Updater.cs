@@ -596,6 +596,9 @@ internal static partial class Updater
     // Prompts open only at the main menu; a result found in play waits there.
     private static void BeforeDrawPopups()
     {
+#if DEBUG
+        TestHooks.CloseOtherPopups();
+#endif
         if (!AtMainMenu())
         {
             return;

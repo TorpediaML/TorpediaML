@@ -45,7 +45,7 @@ public sealed partial class GameSession
         }
         _deployed = true;
         File.Copy(Path.Combine(AppContext.BaseDirectory, "Loader", "TorpediaML.Loader.dll"), Loader, overwrite: true);
-        File.WriteAllText(Manifest, File.ReadAllText(Manifest).Replace("enabled = true, id = \"", "enabled = false, id = \"").Replace("enabled = false, id = \"core\"", "enabled = true, id = \"core\"").Replace("\n]", "\n\t{ enabled = true, id = \"savetest\" },\n]"));
+        File.WriteAllText(Manifest, _manifest = File.ReadAllText(Manifest).Replace("enabled = true, id = \"", "enabled = false, id = \"").Replace("enabled = false, id = \"core\"", "enabled = true, id = \"core\"").Replace("\n]", "\n\t{ enabled = true, id = \"savetest\" },\n]"));
         Directory.CreateDirectory(Path.Combine(Mod, "Code"));
         foreach (string file in new[] { "mod.toml", Path.Combine("Code", "SaveTest.dll") })
         {
@@ -59,6 +59,7 @@ public sealed partial class GameSession
 
     private static async Task Restore()
     {
+        RemoveTestMods();
         foreach (string file in new[] { Loader, Manifest, Settings })
         {
             for (int tries = 1; ; tries++)
@@ -93,7 +94,7 @@ public sealed partial class GameSession
     /// <summary>
     /// Gives the game its own user profile, so the player's settings and logs stay untouched.
     /// </summary>
-    private async Task Start()
+    private async Task Start(IReadOnlyDictionary<string, string>? environment = null)
     {
         int from = Mark();
         string home = Path.Combine(_run, "home");
@@ -113,6 +114,10 @@ public sealed partial class GameSession
         start.Environment["USERPROFILE"] = home;
         start.Environment["LOCALAPPDATA"] = Path.Combine(home, "AppData", "Local");
         start.Environment["APPDATA"] = Path.Combine(home, "AppData", "Roaming");
+        foreach ((string name, string value) in environment ?? new Dictionary<string, string>())
+        {
+            start.Environment[name] = value;
+        }
         _game = Process.Start(start)!;
         StreamWriter log = new(new FileStream(_log, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete)) { AutoFlush = true };
         // The launcher hands the game its output, so the game has closed when the output ends, not when the launcher exits.

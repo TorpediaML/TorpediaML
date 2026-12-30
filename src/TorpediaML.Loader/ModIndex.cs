@@ -76,6 +76,12 @@ internal static partial class ModIndex
     {
         try
         {
+#if DEBUG
+            if (TestHooks.IndexFile is string file)
+            {
+                return ReadAll(await File.ReadAllTextAsync(file));
+            }
+#endif
             return ReadAll(await http.GetStringAsync(_url));
         }
         // Not about one mod, so it is reported as the index not answering and no mod is judged by it.

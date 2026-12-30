@@ -188,6 +188,9 @@ internal sealed class ModUpdatePopup : Popup
 
     protected override void DrawContent()
     {
+#if DEBUG
+        AnswerForTest();
+#endif
         TextWidgets.Reading(Message, TextColourId.Body, TextBlock(Align.Centre), ReadingFace.Body, Align.Centre);
         bool idle = !_running && _question is null;
         bool all = Array.TrueForAll(_rows, row => row.Checked || !row.Checkable);
@@ -305,6 +308,46 @@ internal sealed class ModUpdatePopup : Popup
                 break;
         }
     }
+
+#if DEBUG
+    private bool _testStarted;
+
+    private bool _testClosed;
+
+    // Stands in for the player when TestHooks.PopupAnswer is set.
+    private void AnswerForTest()
+    {
+        if (TestHooks.PopupAnswer is not string answer || _testClosed)
+        {
+            return;
+        }
+        if (_question is not null)
+        {
+            _answer?.TrySetResult(true);
+            return;
+        }
+        if (_running)
+        {
+            return;
+        }
+        if (answer == "accept" && !_testStarted)
+        {
+            _testStarted = true;
+            foreach (Row row in _rows)
+            {
+                row.Checked = row.Checkable;
+            }
+            Start();
+            if (_running)
+            {
+                return;
+            }
+        }
+        _testClosed = true;
+        OnFooterClicked(0);
+        TestHooks.Say("mod update popup closed: " + string.Join(", ", _rows.Select(row => $"{row.Update.Id} {row.State}{(row.Reason.Length > 0 ? $" ({row.Reason})" : "")}")));
+    }
+#endif
 
     private void WriteManifest()
     {

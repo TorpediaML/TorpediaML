@@ -58,6 +58,13 @@ internal static class ModInstall
     /// </summary>
     public static async Task Download(string url, string file, Action<int> progress, CancellationToken cancel)
     {
+#if DEBUG
+        if (TestHooks.DownloadFolder is string folder)
+        {
+            File.Copy(Path.Combine(folder, Path.GetFileName(new Uri(url).AbsolutePath)), file, overwrite: true);
+            return;
+        }
+#endif
         using HttpClient http = Updater.CreateClient(redirects: false, TimeSpan.FromSeconds(30));
         HttpResponseMessage response = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancel);
         try
