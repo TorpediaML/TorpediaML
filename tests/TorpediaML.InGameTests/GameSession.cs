@@ -33,7 +33,7 @@ public sealed partial class GameSession : IAsyncInitializer, IAsyncDisposable
     public async Task Restart()
     {
         await Quit();
-        await Start();
+        await Start(_standIns);
     }
 
     /// <summary>
@@ -107,7 +107,16 @@ public sealed partial class GameSession : IAsyncInitializer, IAsyncDisposable
         if (!_output.IsCompleted)
         {
             await Send("quit");
-            await _output.WaitAsync(TimeSpan.FromSeconds(30));
+            try
+            {
+                await _output.WaitAsync(TimeSpan.FromSeconds(30));
+            }
+            // A game that does not close would keep its files locked, and could write its mod list after it is put back.
+            catch (TimeoutException)
+            {
+                _game.Kill(entireProcessTree: true);
+                await _output.WaitAsync(TimeSpan.FromSeconds(30));
+            }
         }
         _game.Dispose();
         _game = null;

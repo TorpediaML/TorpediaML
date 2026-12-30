@@ -6,10 +6,12 @@ using Torpedia.Ui;
 namespace TorpediaML;
 
 /// <summary>
-/// The game popup that lists the mods with a newer release in a table. The player checks the mods to update and presses
+/// The game popup that lists the mods with a newer release in a table, and the mods that enabled mods require and that
+/// are not installed, are disabled or are at a version outside a range. The player checks the mods to update and presses
 /// Update: each checked mod is downloaded with a loading bar, checked and staged, and its row then says Ready or Not
-/// updated. Once at least one is ready the popup offers a restart, as staged mods replace the installed ones only at the
-/// next start. The table scrolls once it has more rows than fit. It goes in the game's own popup queue and is drawn on
+/// updated. A mod that only needs enabling is ready at once. Once at least one is ready the popup offers a restart, as
+/// staged mods replace the installed ones only at the next start. Closing the popup enables the ready mods that were
+/// disabled, and disables every enabled mod with a required mod listed here that is not ready. The table scrolls once it has more rows than fit. It goes in the game's own popup queue and is drawn on
 /// the game's main thread; the install run updates the rows from a background thread.
 /// </summary>
 internal sealed class ModUpdatePopup : Popup
@@ -135,7 +137,7 @@ internal sealed class ModUpdatePopup : Popup
         {
             if (_question is string question)
             {
-                return question + " Accept to update it, or skip this mod.";
+                return question + " Accept, or skip this mod.";
             }
             if (_running)
             {
@@ -145,14 +147,29 @@ internal sealed class ModUpdatePopup : Popup
             if (ready > 0)
             {
                 return (ready == 1 ? "1 mod is ready." : $"{ready} mods are ready.")
-                    + " Restart the game to use the new versions, or they are used the next time you start it.";
+                    + " Restart the game to use the new versions, or they are used the next time you start it."
+                    + DisableNote;
             }
-            return (_rows.Length == 1 ? "1 mod has a newer release." : $"{_rows.Length} mods have a newer release.")
+            int required = _rows.Count(row => row.Update.RequiredBy is not null);
+            int newer = _rows.Length - required;
+            return (newer == 0 ? "" : newer == 1 ? "1 mod has a newer release. " : $"{newer} mods have a newer release. ")
+                + (required == 0 ? ""
+                    : (required == 1 ? "1 mod that an enabled mod requires is" : $"{required} mods that enabled mods require are")
+                        + " not installed, disabled or at a version that does not fit. Check a mod to download or enable it.")
+                + DisableNote
                 + (Array.Exists(_rows, row => row.Update.GoBack)
-                    ? " A mod marked go back replaces its preview with the latest release. A save made with the preview may not load with it."
+                    ? " A mod marked go back is replaced with a lower version. A save made with the installed version may not load with it."
                     : "");
         }
     }
+
+    private (HashSet<string> Disable, List<string> Enable) Closing =>
+        ModInstall.Closing([.. _rows.Select(row => (row.Update, row.State == State.Ready))]);
+
+    private string DisableNote =>
+        Closing.Disable is { Count: > 0 } unmet
+            ? $" Closing this disables {string.Join(", ", unmet)}, which cannot load without a mod listed here that is not ready."
+            : "";
 
     private float TableHeight =>
         TableWidgets.LineRowHeight() + (TableWidgets.ContentRowHeight(ButtonHeight) * Math.Min(_rows.Length, _visibleRows));
@@ -171,6 +188,9 @@ internal sealed class ModUpdatePopup : Popup
 
     protected override void DrawContent()
     {
+#if DEBUG
+        AnswerForTest();
+#endif
         TextWidgets.Reading(Message, TextColourId.Body, TextBlock(Align.Centre), ReadingFace.Body, Align.Centre);
         bool idle = !_running && _question is null;
         bool all = Array.TrueForAll(_rows, row => row.Checked || !row.Checkable);
@@ -195,11 +215,14 @@ internal sealed class ModUpdatePopup : Popup
                 TableWidgets.Cell(0);
                 // Drawn disabled, never left out: the table needs an item in every cell.
                 CheckboxWidgets.Checkbox("TorpediaML.ModUpdates.Check." + i, "", ref row.Checked, enabled: idle && row.Checkable);
-                Cell(1, row.Update.Id);
-                Cell(2, row.Update.Installed);
+                Cell(1, row.Update.RequiredBy is null ? row.Update.Id : $"{row.Update.Id} (required by {string.Join(", ", row.Update.RequiredBy)})");
+                Cell(2, row.Update.Added ? "Not installed" : row.Update.Enable ? row.Update.Installed + " (disabled)" : row.Update.Installed);
                 Cell(3, row.Update.GoBack ? row.Update.Latest + " (go back)" : row.Update.Latest);
                 switch (row.State)
                 {
+                    case State.Idle when row.Update.ReleaseUrl.Length == 0:
+                        Cell(4, "Installed");
+                        break;
                     case State.Idle:
                         TableWidgets.Cell(4);
                         if (ButtonWidgets.Button("TorpediaML.ModUpdates.Release." + i, _viewRelease.DisplayString))
@@ -221,7 +244,7 @@ internal sealed class ModUpdatePopup : Popup
                         Cell(4, "Ready");
                         break;
                     default:
-                        Cell(4, "Not updated");
+                        Cell(4, row.Update.Added ? "Not downloaded" : row.Update.Enable && row.Update.Latest.Length == 0 ? "Not enabled" : "Not updated");
                         break;
                 }
             }
@@ -267,6 +290,7 @@ internal sealed class ModUpdatePopup : Popup
                 Start();
                 break;
             case (2, true):
+                WriteManifest();
                 // The staged mods are applied at the next start either way.
                 try
                 {
@@ -279,8 +303,71 @@ internal sealed class ModUpdatePopup : Popup
                 Active = false;
                 break;
             default:
+                WriteManifest();
                 Active = false;
                 break;
+        }
+    }
+
+#if DEBUG
+    private bool _testStarted;
+
+    private bool _testClosed;
+
+    // Stands in for the player when TestHooks.PopupAnswer is set.
+    private void AnswerForTest()
+    {
+        if (TestHooks.PopupAnswer is not string answer || _testClosed)
+        {
+            return;
+        }
+        if (_question is not null)
+        {
+            _answer?.TrySetResult(true);
+            return;
+        }
+        if (_running)
+        {
+            return;
+        }
+        if (answer == "accept" && !_testStarted)
+        {
+            _testStarted = true;
+            foreach (Row row in _rows)
+            {
+                row.Checked = row.Checkable;
+            }
+            Start();
+            if (_running)
+            {
+                return;
+            }
+        }
+        _testClosed = true;
+        OnFooterClicked(0);
+        TestHooks.Say("mod update popup closed: " + string.Join(", ", _rows.Select(row => $"{row.Update.Id} {row.State}{(row.Reason.Length > 0 ? $" ({row.Reason})" : "")}")));
+    }
+#endif
+
+    private void WriteManifest()
+    {
+        (HashSet<string> disable, List<string> enable) = Closing;
+        try
+        {
+            if (disable.Count > 0)
+            {
+                GameMods.Disable(disable);
+                LogFile.Write($"disabled {string.Join(", ", disable)}: a mod it requires is not ready");
+            }
+            if (enable.Count > 0)
+            {
+                GameMods.Enable(enable, _scan);
+                LogFile.Write($"enabled {string.Join(", ", enable)}, which an enabled mod requires");
+            }
+        }
+        catch (Exception e)
+        {
+            LogFile.Error($"the game's mod list could not be changed to disable {string.Join(", ", disable)} and enable {string.Join(", ", enable)}: {e}");
         }
     }
 
@@ -317,7 +404,11 @@ internal sealed class ModUpdatePopup : Popup
             Directory.CreateDirectory(root);
             _enabled ??= GameMods.Enabled(_scan, _manifest);
             string gameVersion = GameMods.GameVersion;
-            foreach (string id in ModInstall.Ordered(ids, _enabled))
+            // A mod listed here because another requires it goes first, as the other is checked against it.
+            IEnumerable<string> Requires(string id) =>
+                (_enabled.TryGetValue(id, out ModFacts? facts) ? facts.Requires.Select(required => required.Id) : [])
+                    .Concat(_rows.Where(row => row.Update.RequiredBy?.Contains(id) == true).Select(row => row.Update.Id));
+            foreach (string id in ModInstall.Ordered(ids, Requires))
             {
                 await Install(Array.Find(_rows, row => row.Update.Id == id)!, root, _enabled, gameVersion, notChecked, cancel);
             }
@@ -360,16 +451,39 @@ internal sealed class ModUpdatePopup : Popup
         {
             row.Percent = 0;
             row.State = State.Downloading;
+            if (update.Latest.Length == 0)
+            {
+                // Installed and disabled at a version that fits: nothing to download, and enabled when the popup closes.
+                ModFacts there = GameMods.All(_scan)[update.Id];
+                if (ModInstall.Refusal(there, update.Id, there.Version, enabled, gameVersion, notChecked) is string unmet)
+                {
+                    throw new InvalidDataException(unmet);
+                }
+                enabled[update.Id] = there;
+                row.State = State.Ready;
+                return;
+            }
             ModInstall.Unstage(root, update.Id);
             string zip = Path.Combine(root, update.Id + ".zip");
             await ModInstall.Download(update.DownloadUrl, zip, percent => row.Percent = percent, cancel);
+            if (update.File is ListedFile listed)
+            {
+                ModInstall.Verify(zip, listed);
+            }
             ModInstall.Extract(zip, stage);
             File.Delete(zip);
-            (string? version, string? newAddress, string? required) = ModUpdates.ReadToml(File.ReadAllText(Path.Combine(stage, "mod.toml")));
+            (string? version, string? newAddress, string? required, bool index) = ModUpdates.ReadToml(File.ReadAllText(Path.Combine(stage, "mod.toml")));
             // The game reads a preview's version without its -preview.N, which ReadToml adds back to match the tag.
             ModFacts staged = GameMods.Staged(root, stage);
             staged = staged with { Version = version ?? staged.Version };
-            if ((ModInstall.Refusal(staged, update.Id, update.Latest, enabled, gameVersion, notChecked)
+            bool added = update.Added;
+            string installed = added ? Path.Combine(GameMods.ManifestFile.ModsRoot, update.Id) : _folders[update.Id];
+            // A folder the game does not read as this mod would be replaced as if it were its installed version.
+            if (added && (Directory.Exists(installed) || File.Exists(installed)))
+            {
+                throw new InvalidDataException($"The Mods folder already has a folder named {update.Id}.");
+            }
+            if ((ModInstall.Refusal(staged, update.Id, update.Latest, enabled, gameVersion, notChecked, newInstall: added)
                 ?? ModInstall.LoaderRefusal(required, Updater.Current)) is string refusal)
             {
                 throw new InvalidDataException(refusal);
@@ -385,13 +499,17 @@ internal sealed class ModUpdatePopup : Popup
             {
                 throw new InvalidDataException(codeRefusal);
             }
-            string installed = _folders[update.Id];
-            string? warning = ModInstall.Warning(
-                update.Id,
-                ModInstall.HasCode(installed),
-                ModInstall.HasCode(stage),
-                update.Address,
-                newAddress);
+            string? warning = added
+                ? (ModInstall.HasCode(stage) ? $"{update.Id} has code that runs on your computer." : null)
+                : ModInstall.Warning(
+                    update.Id,
+                    ModInstall.HasCode(installed),
+                    ModInstall.HasCode(stage),
+                    update.Address,
+                    index ? null : newAddress,
+                    leavesIndex: update.Address is null && !index,
+                    update.Named,
+                    update.ReleaseUrl);
             if (warning is not null && !await Ask(row, warning, cancel))
             {
                 throw new InvalidDataException("You skipped this update.");
@@ -399,7 +517,7 @@ internal sealed class ModUpdatePopup : Popup
             ModInstall.MarkReady(root, update.Id, installed);
             enabled[update.Id] = staged;
             row.State = State.Ready;
-            LogFile.Write($"{update.Id} {update.Latest} is staged and replaces {installed} at the next start");
+            LogFile.Write($"{update.Id} {update.Latest} is staged and {(added ? "is installed to" : "replaces")} {installed} at the next start");
         }
         catch (OperationCanceledException) when (cancel.IsCancellationRequested)
         {
@@ -445,13 +563,13 @@ internal sealed class ModUpdatePopup : Popup
 
         public bool Checked;
 
-        public volatile State State;
+        public volatile State State = update.Unavailable is null ? State.Idle : State.Failed;
 
         public volatile int Percent;
 
-        public volatile string Reason = "";
+        public volatile string Reason = update.Unavailable ?? "";
 
-        // A mod that is ready stays ready; any other may be checked again.
-        public bool Checkable => State is State.Idle or State.Failed;
+        // A mod that is ready stays ready; any other that can be downloaded may be checked again.
+        public bool Checkable => Update.Unavailable is null && State is State.Idle or State.Failed;
     }
 }

@@ -18,6 +18,10 @@ Remove-Item $stage, $zip -Recurse -Force -ErrorAction Ignore
 
 dotnet publish src/TorpediaML.Launcher -c Release -o $install "-p:Version=$Version"
 dotnet publish src/TorpediaML.Loader -c Release -o "$install/TorpediaML" "-p:Version=$Version"
+# The in-game tests' stand-ins are compiled into Debug builds only, and must never be released.
+if ([IO.File]::ReadAllText("$install/TorpediaML/TorpediaML.Loader.dll", [Text.Encoding]::Latin1).Contains('TestHooks')) {
+    throw 'The published loader holds the in-game test hooks. It must be a Release build.'
+}
 Copy-Item LICENSE, THIRD-PARTY-NOTICES.txt "$install/TorpediaML"
 
 $expected = 'TorpediaML/TorpediaML.exe', 'TorpediaML/TorpediaML/0Harmony.dll', 'TorpediaML/TorpediaML/LICENSE',

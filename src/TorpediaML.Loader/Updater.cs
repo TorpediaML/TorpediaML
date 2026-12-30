@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Formats.Tar;
 using System.IO.Compression;
+using System.Net;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -495,9 +496,9 @@ internal static partial class Updater
         return TagFromLocation(response.Headers.Location) is string tag ? new Release(tag, null) : null;
     }
 
-    internal static HttpClient CreateClient(bool redirects, TimeSpan timeout)
+    internal static HttpClient CreateClient(bool redirects, TimeSpan timeout, DecompressionMethods compressed = DecompressionMethods.None)
     {
-        HttpClient http = new(new HttpClientHandler { AllowAutoRedirect = redirects }) { Timeout = timeout };
+        HttpClient http = new(new HttpClientHandler { AllowAutoRedirect = redirects, AutomaticDecompression = compressed }) { Timeout = timeout };
         http.DefaultRequestHeaders.UserAgent.ParseAdd("TorpediaML");
         return http;
     }
@@ -595,6 +596,9 @@ internal static partial class Updater
     // Prompts open only at the main menu; a result found in play waits there.
     private static void BeforeDrawPopups()
     {
+#if DEBUG
+        TestHooks.CloseOtherPopups();
+#endif
         if (!AtMainMenu())
         {
             return;

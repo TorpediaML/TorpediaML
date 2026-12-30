@@ -27,6 +27,9 @@ internal static class Loader
 
     private static MethodInfo? _tryFindByTag;
 
+    // The mods installed at this start that the manifest does not enable yet.
+    private static List<string> _added = [];
+
     public static void Start()
     {
         Assembly game = Assembly.Load(new AssemblyName("Torpedia"));
@@ -34,7 +37,7 @@ internal static class Loader
         LogFile.Start($"TorpediaML {Updater.Current} on Torpedia {gameVersion}");
         SettingsManager.Start(game);
         // Before the game scans its mods, and before any mod file is loaded and locked.
-        ModInstall.Apply(ModInstall.UpdatesRoot, SettingsManager.ModsFolder, message => LogFile.Write(message), message => LogFile.Warn(message));
+        _added = ModInstall.Apply(ModInstall.UpdatesRoot, SettingsManager.ModsFolder, message => LogFile.Write(message), message => LogFile.Warn(message));
 
         // Harmony and mod dependencies are not on the game's probing path. This must be in place before any method
         // that touches a Harmony type is compiled, so those live in separate NoInlining methods.
@@ -145,11 +148,11 @@ internal static class Loader
     private static Type GameType(Assembly game, string name) =>
         game.GetType(name) ?? throw new TypeLoadException($"{name} was not found in this version of the game.");
 
-    private static void OnManifestRead(string modsRoot, object __result)
+    private static void OnManifestRead(string modsRoot, string manifestPath, object __result)
     {
         try
         {
-            LoadMods(modsRoot, __result);
+            LoadMods(modsRoot, manifestPath, __result);
         }
         catch (Exception e)
         {
@@ -186,8 +189,25 @@ internal static class Loader
     }
 
     // The manifest and the scan result are game types, so their members are read by name.
-    private static void LoadMods(string modsRoot, object manifest)
+    private static void LoadMods(string modsRoot, string manifestPath, object manifest)
     {
+        object? scan = AccessTools.Method("Torpedia.ModSystem.ContentLibrary:ScanUserMods").Invoke(null, [modsRoot]);
+        GameMods.ManifestFile = (modsRoot, manifestPath);
+        if (_added.Count > 0)
+        {
+            // The game lists a mod it has not seen last and disabled, and has already written the manifest file.
+            try
+            {
+                GameMods.Place(manifest, manifestPath, _added, scan!);
+                LogFile.Write($"enabled the newly installed {string.Join(", ", _added)}");
+            }
+            catch (Exception e)
+            {
+                LogFile.Error($"the newly installed {string.Join(", ", _added)} could not be enabled; enable them in the game's mod list: {e}");
+            }
+            _added = [];
+        }
+
         List<(string Id, bool Enabled)> entries = [];
         foreach (object entry in (IEnumerable)Traverse.Create(manifest).Property("Mods").GetValue())
         {
@@ -195,7 +215,6 @@ internal static class Loader
             entries.Add((traverse.Property<string>("Id").Value, traverse.Field<bool>("Enabled").Value));
         }
 
-        object? scan = AccessTools.Method("Torpedia.ModSystem.ContentLibrary:ScanUserMods").Invoke(null, [modsRoot]);
         Dictionary<string, string> folders = new(StringComparer.Ordinal);
         Dictionary<string, string> names = new(StringComparer.Ordinal);
         foreach (object mod in (IEnumerable)Traverse.Create(scan).Field("Valid").GetValue())
@@ -212,8 +231,16 @@ internal static class Loader
         // Names every enabled code mod, also one whose code is refused below, as the game still loads its XML.
         ModdedMark.Write(mods.ConvertAll(mod => mod.Id));
         Version loader = typeof(Loader).Assembly.GetName().Version!;
+        // The game does not load such a mod's content either.
+        HashSet<string> unmet = ModInstall.Unmet(
+            GameMods.Enabled(scan!, entries).Values, entries.Where(entry => entry.Enabled).Select(entry => entry.Id));
         foreach (CodeMod mod in mods)
         {
+            if (unmet.Contains(mod.Id))
+            {
+                LogFile.Error($"{mod.Id}: its code was not loaded. A mod it requires is not enabled or cannot load.");
+                continue;
+            }
             if (ModInstall.LoadRefusal(mod, Updater.Current, loader) is string refusal)
             {
                 LogFile.Error($"{mod.Id}: its code was not loaded. {refusal}");

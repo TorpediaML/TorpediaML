@@ -4,30 +4,56 @@ namespace TorpediaML.Tests;
 
 public sealed class ModUpdatesTests : IDisposable
 {
+    private static readonly Func<string, Task<string?>> _noIndex = id => throw new InvalidOperationException($"{id} was looked up in the index");
+
     private readonly string _modsRoot = Directory.CreateTempSubdirectory("torpediaml-").FullName;
 
     public void Dispose() => Directory.Delete(_modsRoot, true);
 
     [Test]
-    [Arguments("version = \"0.1.0\"\n\n[torpediaml.github]\nurl = \"https://github.com/o/r\"\n", "0.1.0", "https://github.com/o/r", null)]
-    [Arguments("version = '0.1.0' # note\r\n[torpediaml.github] # ours\r\nurl = 'https://github.com/o/r'\r\n", "0.1.0", "https://github.com/o/r", null)]
-    [Arguments("id = \"m\"\nversion = \"0.1.0\"\n", "0.1.0", null, null)]
-    [Arguments("version = \"0.1.0\"\nurl = \"https://github.com/o/r\"\n", "0.1.0", null, null)]
-    [Arguments("version = \"0.1.0\"\n[torpediaml]\nurl = \"https://github.com/o/r\"\n", "0.1.0", null, null)]
-    [Arguments("version = \"0.1.0\"\n[other.github]\nurl = \"https://github.com/o/r\"\n", "0.1.0", null, null)]
-    [Arguments("version = \"0.1.0\"\n[[torpediaml.github]]\nurl = \"https://github.com/o/r\"\n", "0.1.0", null, null)]
-    [Arguments("[torpediaml.github]\nversion = \"0.1.0\"\nurl = \"https://github.com/o/r\"\n", null, "https://github.com/o/r", null)]
-    [Arguments("version = \"0.1.0\"\n[torpediaml.github]\nurl = \"https://github.com/o/\\u0072\"\n", "0.1.0", null, null)]
-    [Arguments("version = \"0.3.0\"\n[torpediaml]\nmod_version_preview = 1 # first\nrequired_version = \"0.6.0-preview.1\"\n\n[torpediaml.github]\nurl = \"https://github.com/o/r\"\n", "0.3.0-preview.1", "https://github.com/o/r", "0.6.0-preview.1")]
-    [Arguments("version = \"0.1.0\"\n[torpediaml]\nmod_version_preview = \"2\"\n", "0.1.0", null, null)]
-    [Arguments("version = \"0.1.0\"\nmod_version_preview = 2\nrequired_version = \"0.6.0\"\n", "0.1.0", null, null)]
-    [Arguments("version = \"0.1.0\"\n[torpediaml.github]\nmod_version_preview = 2\nrequired_version = \"0.6.0\"\n", "0.1.0", null, null)]
-    [Arguments("version = \"0.1.0\"\n[torpediaml]\nrequired_version = 6\n", "0.1.0", null, "6")]
-    [Arguments("version = 1\n[torpediaml]\nmod_version_preview = 2\n", null, null, null)]
-    [Arguments("version = \"0.1.0\"\n[torpediaml]\nupdate = \"https://github.com/o/r\"\npreview = 2\n", "0.1.0", null, null)]
-    public async Task ReadToml_reads_the_version_the_github_url_and_the_required_version(string toml, string? version, string? address, string? required)
+    public async Task Check_does_not_offer_a_version_that_does_not_fit()
     {
-        await Assert.That(ModUpdates.ReadToml(toml)).IsEqualTo((version, address, required));
+        FakeSource source = new(new() { ["test:tagged"] = "0.3.0", ["test:free"] = "0.3.0" });
+        UpdatableMod[] mods = [new("tagged", "0.1.0", "test:tagged"), new("free", "0.1.0", "test:free"), new("listed", "0.1.0", null)];
+        ConcurrentQueue<string> log = new();
+
+        List<ModUpdate> updates = await ModUpdates.Check(
+            mods,
+            [source],
+            id => Task.FromResult<string?>(ModIndexTests.Entry(id, ModIndexTests.Version("0.2.0"), ModIndexTests.Version("0.3.0"))),
+            log.Enqueue,
+            preview: false,
+            (id, version) => id == "free" || version != "0.3.0");
+
+        await Assert.That(updates.Select(update => (update.Id, update.Latest))).IsEquivalentTo([("free", "0.3.0"), ("listed", "0.2.0")], CollectionOrdering.Matching);
+        await Assert.That(log).IsEquivalentTo(["tagged: 0.3.0 is released, but an enabled mod requires another version, so it is not offered"]);
+    }
+
+    [Test]
+    [Arguments("version = \"0.1.0\"\n\n[torpediaml.github]\nurl = \"https://github.com/o/r\"\n", "0.1.0", "https://github.com/o/r", null, false)]
+    [Arguments("version = '0.1.0' # note\r\n[torpediaml.github] # ours\r\nurl = 'https://github.com/o/r'\r\n", "0.1.0", "https://github.com/o/r", null, false)]
+    [Arguments("id = \"m\"\nversion = \"0.1.0\"\n", "0.1.0", null, null, false)]
+    [Arguments("version = \"0.1.0\"\nurl = \"https://github.com/o/r\"\n", "0.1.0", null, null, false)]
+    [Arguments("version = \"0.1.0\"\n[torpediaml]\nurl = \"https://github.com/o/r\"\n", "0.1.0", null, null, false)]
+    [Arguments("version = \"0.1.0\"\n[other.github]\nurl = \"https://github.com/o/r\"\n", "0.1.0", null, null, false)]
+    [Arguments("version = \"0.1.0\"\n[[torpediaml.github]]\nurl = \"https://github.com/o/r\"\n", "0.1.0", null, null, false)]
+    [Arguments("[torpediaml.github]\nversion = \"0.1.0\"\nurl = \"https://github.com/o/r\"\n", null, "https://github.com/o/r", null, false)]
+    [Arguments("version = \"0.1.0\"\n[torpediaml.github]\nurl = \"https://github.com/o/\\u0072\"\n", "0.1.0", null, null, false)]
+    [Arguments("version = \"0.3.0\"\n[torpediaml]\nmod_version_preview = 1 # first\nrequired_version = \"0.6.0-preview.1\"\n\n[torpediaml.github]\nurl = \"https://github.com/o/r\"\n", "0.3.0-preview.1", "https://github.com/o/r", "0.6.0-preview.1", false)]
+    [Arguments("version = \"0.1.0\"\n[torpediaml]\nmod_version_preview = \"2\"\n", "0.1.0", null, null, false)]
+    [Arguments("version = \"0.1.0\"\nmod_version_preview = 2\nrequired_version = \"0.6.0\"\n", "0.1.0", null, null, false)]
+    [Arguments("version = \"0.1.0\"\n[torpediaml.github]\nmod_version_preview = 2\nrequired_version = \"0.6.0\"\n", "0.1.0", null, null, false)]
+    [Arguments("version = \"0.1.0\"\n[torpediaml]\nrequired_version = 6\n", "0.1.0", null, "6", false)]
+    [Arguments("version = 1\n[torpediaml]\nmod_version_preview = 2\n", null, null, null, false)]
+    [Arguments("version = \"0.1.0\"\n[torpediaml]\nupdate = \"https://github.com/o/r\"\npreview = 2\n", "0.1.0", null, null, false)]
+    [Arguments("version = \"0.1.0\"\n[torpediaml]\nindex = true # listed\n", "0.1.0", null, null, true)]
+    [Arguments("version = \"0.1.0\"\n[torpediaml]\nindex = false\n", "0.1.0", null, null, false)]
+    [Arguments("version = \"0.1.0\"\n[torpediaml]\nindex = \"true\"\n", "0.1.0", null, null, false)]
+    [Arguments("version = \"0.1.0\"\nindex = true\n[torpediaml.github]\nindex = true\n", "0.1.0", null, null, false)]
+    [Arguments("version = true\n[torpediaml]\nrequired_version = true\n", null, null, null, false)]
+    public async Task ReadToml_reads_the_version_the_github_url_the_required_version_and_the_index_opt_in(string toml, string? version, string? address, string? required, bool index)
+    {
+        await Assert.That(ModUpdates.ReadToml(toml)).IsEqualTo((version, address, required, index));
     }
 
     [Test]
@@ -68,6 +94,44 @@ public sealed class ModUpdatesTests : IDisposable
     }
 
     [Test]
+    public async Task Find_returns_a_mod_in_the_index_with_the_repository_it_names_and_no_address()
+    {
+        string folder = Mod("Listed", "https://github.com/owner/listed");
+        string toml = Path.Combine(folder, "mod.toml");
+        File.WriteAllText(toml, File.ReadAllText(toml).Replace("[torpediaml.github]", "[torpediaml]\nindex = true\n[torpediaml.github]"));
+
+        List<UpdatableMod> mods = ModUpdates.Find([("listed", true)], new Dictionary<string, string> { ["listed"] = folder });
+
+        await Assert.That(mods).IsEquivalentTo([new UpdatableMod("listed", "0.1.0", null, "https://github.com/owner/listed")], CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task Check_reads_a_mod_without_an_address_from_the_index_only()
+    {
+        FakeSource source = new([]);
+        UpdatableMod[] mods = [new("listed", "0.1.0", null), new("absent", "0.1.0", null), new("down", "0.1.0", null)];
+        ConcurrentQueue<string> log = new();
+
+        List<ModUpdate> updates = await ModUpdates.Check(mods, [source], Entry, log.Enqueue, preview: false);
+
+        await Assert.That(updates.Select(update => (update.Id, update.Latest))).IsEquivalentTo([("listed", "0.2.0")], CollectionOrdering.Matching);
+        await Assert.That(source.Requested).IsEmpty();
+        await Assert.That(log.Order()).IsEquivalentTo(
+            ["absent: it is not listed in the mod index", "down: update check failed: index is down"], CollectionOrdering.Matching);
+
+        static async Task<string?> Entry(string id)
+        {
+            await Task.Yield();
+            return id switch
+            {
+                "listed" => ModIndexTests.Entry("listed", ModIndexTests.Version("0.2.0")),
+                "absent" => null,
+                _ => throw new HttpRequestException("index is down"),
+            };
+        }
+    }
+
+    [Test]
     public async Task Check_lists_only_mods_whose_latest_tag_is_a_newer_version()
     {
         FakeSource source = new(new()
@@ -83,7 +147,7 @@ public sealed class ModUpdatesTests : IDisposable
 
         ConcurrentQueue<string> log = new();
 
-        List<ModUpdate> updates = await ModUpdates.Check(mods, [source], log.Enqueue, preview: false);
+        List<ModUpdate> updates = await ModUpdates.Check(mods, [source], _noIndex, log.Enqueue, preview: false);
 
         await Assert.That(updates).IsEquivalentTo([new ModUpdate("newer", "0.1.0", "0.2.0", "release:test:newer@0.2.0", "download:test:newer@0.2.0/newer", "test:newer")], CollectionOrdering.Matching);
         await Assert.That(log.Count).IsEqualTo(3);
@@ -98,8 +162,8 @@ public sealed class ModUpdatesTests : IDisposable
         FakeSource source = new(new() { ["test:ahead"] = "0.2.0-preview.1", ["test:back"] = "0.1.0" });
         UpdatableMod[] mods = [new("ahead", "0.1.0", "test:ahead"), new("back", "0.2.0-preview.1", "test:back")];
 
-        List<ModUpdate> off = await ModUpdates.Check(mods, [source], _ => { }, preview: false);
-        List<ModUpdate> on = await ModUpdates.Check(mods, [source], _ => { }, preview: true);
+        List<ModUpdate> off = await ModUpdates.Check(mods, [source], _noIndex, _ => { }, preview: false);
+        List<ModUpdate> on = await ModUpdates.Check(mods, [source], _noIndex, _ => { }, preview: true);
 
         await Assert.That(off.Select(update => (update.Id, update.GoBack))).IsEquivalentTo([("back", true)], CollectionOrdering.Matching);
         await Assert.That(on.Select(update => (update.Id, update.GoBack))).IsEquivalentTo([("ahead", false)], CollectionOrdering.Matching);
@@ -118,7 +182,7 @@ public sealed class ModUpdatesTests : IDisposable
         ];
         ConcurrentQueue<string> log = new();
 
-        List<ModUpdate> updates = await ModUpdates.Check(mods, [source], log.Enqueue, preview: false);
+        List<ModUpdate> updates = await ModUpdates.Check(mods, [source], _noIndex, log.Enqueue, preview: false);
 
         await Assert.That(updates.Select(update => update.Id)).IsEquivalentTo(["good"], CollectionOrdering.Matching);
         await Assert.That(source.Requested.Order()).IsEquivalentTo(["test:broken", "test:good"], CollectionOrdering.Matching);
