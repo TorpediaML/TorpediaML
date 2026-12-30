@@ -1,0 +1,6 @@
+id = "savetest"
+name = "Save Test"
+version = "0.1.0"
+author = "TorpediaML"
+description = "Drives mod save data for TorpediaML's in-game tests."
+assets = []

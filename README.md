@@ -166,7 +166,8 @@ only:
 `DOTNET_STARTUP_HOOKS` loads `TorpediaML.Loader.dll` before the game starts, and `DOTNET_ReadyToRunExcludeList`,
 set to the game's own assemblies, lets Harmony patch game methods while the .NET framework keeps its precompiled
 code. When the game has read its mod list, TorpediaML loads the DLLs in the `Code` folder of each enabled mod, in
-mod list order, and calls every public class that implements `ITorpediaMod`.
+mod list order, and calls every public class that implements `ITorpediaMod`. A mod can keep its own values for a
+device or an item in the player's save.
 
 [Writing a code mod](docs/modding.md) goes from an empty folder to a mod running in the game, and covers the
 API.
@@ -178,6 +179,10 @@ dotnet build
 dotnet test
 ./scripts/release.ps1
 ```
+
+The in-game tests in `tests/TorpediaML.InGameTests` are skipped unless `TORPEDIA_DIR` is set to a test copy of the
+game that keeps its saves in its own `UserData` folder. They need a Debug build with `refs` present, and put back the
+loader, mod list and TorpediaML settings they replace.
 
 The update popup derives from a game type. The loader compiles against `refs/Torpedia.dll` when the game's assemblies
 have been extracted there (`TorpediaML.exe --extract-refs refs`), and otherwise against `src/Torpedia.Stubs`, which

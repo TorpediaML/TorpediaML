@@ -54,6 +54,7 @@ internal static class Loader
         finally
         {
             StartSettingsTabs();
+            StartSaveData();
             // Also after a failed patch, so a loader broken by a game update can still offer its fix.
             StartUpdater();
         }
@@ -72,6 +73,20 @@ internal static class Loader
         catch (Exception e)
         {
             LogFile.Error("the TorpediaML and Mod settings tabs are unavailable: " + e.Message);
+        }
+    }
+
+    // Separate and guarded so that a game whose save code has changed only goes without mod values in saves.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void StartSaveData()
+    {
+        try
+        {
+            SaveDataHooks.Install();
+        }
+        catch (Exception e)
+        {
+            LogFile.Error("mod values are not kept in saves: " + e.GetBaseException().Message);
         }
     }
 
