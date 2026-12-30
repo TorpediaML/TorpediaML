@@ -192,10 +192,13 @@ internal static class ModInstall
     /// Returns why <paramref name="update"/> must not replace the installed mod <paramref name="id"/>, or null when it
     /// may. <paramref name="enabled"/> holds every enabled mod by id as it will be once the updates staged so far are
     /// applied. <paramref name="notChecked"/> holds the mods with an update the player did not check, which a refusal for
-    /// a required mod's version asks the player to check too.
+    /// a required mod's version asks the player to check too. With <paramref name="newInstall"/>, <paramref name="update"/>
+    /// is a mod that is not installed yet, and a mod it requires that is missing is not a reason: it is offered once
+    /// this one is installed.
     /// </summary>
     internal static string? Refusal(
-        ModFacts update, string id, string tag, IReadOnlyDictionary<string, ModFacts> enabled, string gameVersion, IReadOnlySet<string> notChecked)
+        ModFacts update, string id, string tag, IReadOnlyDictionary<string, ModFacts> enabled, string gameVersion, IReadOnlySet<string> notChecked,
+        bool newInstall = false)
     {
         if (update.Id != id)
         {
@@ -213,6 +216,10 @@ internal static class ModInstall
         {
             if (!enabled.TryGetValue(required.Id, out ModFacts? other))
             {
+                if (newInstall)
+                {
+                    continue;
+                }
                 return $"It requires {required.Text}, which is not installed and enabled.";
             }
             if (!required.Accepts(other.ParsedVersion))
@@ -278,9 +285,10 @@ internal static class ModInstall
     }
 
     /// <summary>
-    /// Returns <paramref name="ids"/> with every mod after the mods among them that it requires.
+    /// Returns <paramref name="ids"/> with every mod after the mods among them that it requires, as
+    /// <paramref name="requires"/> names them.
     /// </summary>
-    internal static List<string> Ordered(IReadOnlyList<string> ids, IReadOnlyDictionary<string, ModFacts> enabled)
+    internal static List<string> Ordered(IReadOnlyList<string> ids, Func<string, IEnumerable<string>> requires)
     {
         List<string> ordered = [];
         HashSet<string> visited = [];
@@ -296,15 +304,75 @@ internal static class ModInstall
             {
                 return;
             }
-            if (enabled.TryGetValue(id, out ModFacts? facts))
+            foreach (string required in requires(id))
             {
-                foreach (ModRequirement required in facts.Requires)
-                {
-                    Visit(required.Id);
-                }
+                Visit(required);
             }
             ordered.Add(id);
         }
+    }
+
+    /// <summary>
+    /// Returns what closing the update popup does to the manifest. <paramref name="rows"/> holds each mod it listed
+    /// and whether that mod is ready. Disabled is every enabled mod with a mod in its chain of required mods that is
+    /// not ready. Enabled is every ready mod that is installed and disabled, and that a mod still enabled requires.
+    /// </summary>
+    internal static (HashSet<string> Disable, List<string> Enable) Closing(IReadOnlyCollection<(ModUpdate Update, bool Ready)> rows)
+    {
+        HashSet<string> disable = [.. rows.Where(row => !row.Ready).SelectMany(row => row.Update.Roots ?? [])];
+        return (disable, [.. rows
+            .Where(row => row.Ready && row.Update.Enable && row.Update.Roots?.Any(root => !disable.Contains(root)) == true)
+            .Select(row => row.Update.Id)]);
+    }
+
+    /// <summary>
+    /// Returns the enabled mods of <paramref name="mods"/> that cannot load: a mod they require is not enabled, or
+    /// cannot load itself. <paramref name="enabled"/> holds the id of every enabled mod, the game's own content included.
+    /// </summary>
+    internal static HashSet<string> Unmet(IReadOnlyCollection<ModFacts> mods, IEnumerable<string> enabled)
+    {
+        HashSet<string> usable = [.. enabled];
+        HashSet<string> unmet = [];
+        while (mods.Where(mod => usable.Contains(mod.Id) && mod.Requires.Any(required => !usable.Contains(required.Id))).ToList() is { Count: > 0 } dropped)
+        {
+            foreach (ModFacts mod in dropped)
+            {
+                usable.Remove(mod.Id);
+                unmet.Add(mod.Id);
+            }
+        }
+        return unmet;
+    }
+
+    /// <summary>
+    /// Returns <paramref name="ids"/>, the manifest's order, with each of <paramref name="added"/> moved to just before
+    /// the first mod that requires it, as the game refuses a mod listed before a mod it requires. Mods that require
+    /// each other keep some order; the game refuses those either way.
+    /// </summary>
+    internal static List<string> Placed(IReadOnlyList<string> ids, IReadOnlyCollection<string> added, Func<string, IEnumerable<string>> requires)
+    {
+        List<string> placed = [.. ids];
+        // A move can put a mod before one it requires itself, so the moves repeat until none is needed.
+        for (int pass = 0; pass <= added.Count; pass++)
+        {
+            bool moved = false;
+            foreach (string id in added)
+            {
+                int from = placed.IndexOf(id);
+                int to = placed.FindIndex(other => requires(other).Contains(id));
+                if (from >= 0 && to >= 0 && to < from)
+                {
+                    placed.RemoveAt(from);
+                    placed.Insert(to, id);
+                    moved = true;
+                }
+            }
+            if (!moved)
+            {
+                break;
+            }
+        }
+        return placed;
     }
 
     /// <summary>
@@ -411,15 +479,17 @@ internal static class ModInstall
 
     /// <summary>
     /// Swaps every ready mod in <paramref name="updatesRoot"/> into the folder it replaces, which must be a folder
-    /// directly inside <paramref name="modsFolder"/>, then deletes everything else staged. A mod whose swap fails keeps
-    /// its installed version. When the installed version cannot be moved back either, the staging folder is kept, as it
-    /// then holds that version. Never throws.
+    /// directly inside <paramref name="modsFolder"/>, then deletes everything else staged. A ready mod whose folder,
+    /// named as its id, does not exist is a mod that was not installed: it is moved in, and its id is returned. A mod
+    /// whose swap fails keeps its installed version. When the installed version cannot be moved back either, the staging
+    /// folder is kept, as it then holds that version. Never throws.
     /// </summary>
-    public static void Apply(string updatesRoot, string modsFolder, Action<string> log, Action<string> warn)
+    public static List<string> Apply(string updatesRoot, string modsFolder, Action<string> log, Action<string> warn)
     {
+        List<string> added = [];
         if (!Directory.Exists(updatesRoot))
         {
-            return;
+            return added;
         }
         bool keep = false;
         try
@@ -434,8 +504,15 @@ internal static class ModInstall
                 try
                 {
                     target = Path.TrimEndingDirectorySeparator(Path.GetFullPath(File.ReadAllText(marker)));
-                    ApplyOne(Path.Combine(updatesRoot, id), old, target, mods);
-                    log($"{id} is updated");
+                    if (ApplyOne(Path.Combine(updatesRoot, id), old, target, mods, id))
+                    {
+                        added.Add(id);
+                        log($"{id} is installed");
+                    }
+                    else
+                    {
+                        log($"{id} is updated");
+                    }
                 }
                 catch (Exception e) when (target.Length > 0 && Directory.Exists(old) && !Directory.Exists(target))
                 {
@@ -456,17 +533,25 @@ internal static class ModInstall
         {
             warn("staged mod updates could not be cleared: " + e.Message);
         }
+        return added;
     }
 
-    private static void ApplyOne(string stage, string old, string target, string mods)
+    // Returns true when the mod was not installed before.
+    private static bool ApplyOne(string stage, string old, string target, string mods, string id)
     {
-        if (!string.Equals(Path.GetDirectoryName(target), mods, StringComparison.OrdinalIgnoreCase) || !Directory.Exists(target))
+        bool added = !Directory.Exists(target) && string.Equals(Path.GetFileName(target), id, StringComparison.Ordinal);
+        if (!string.Equals(Path.GetDirectoryName(target), mods, StringComparison.OrdinalIgnoreCase) || !(added || Directory.Exists(target)))
         {
             throw new InvalidDataException($"{target} is not a mod folder in {mods}.");
         }
         if (!File.Exists(Path.Combine(stage, "mod.toml")))
         {
             throw new InvalidDataException("nothing is staged for it.");
+        }
+        if (added)
+        {
+            Directory.Move(stage, target);
+            return true;
         }
         if (Directory.Exists(old))
         {
@@ -482,6 +567,7 @@ internal static class ModInstall
             Directory.Move(old, target);
             throw;
         }
+        return false;
     }
 }
 
@@ -490,6 +576,11 @@ internal static class ModInstall
 /// </summary>
 internal static class GameMods
 {
+    /// <summary>
+    /// The Mods folder and the manifest file the game read its mod list from.
+    /// </summary>
+    public static (string ModsRoot, string ManifestPath) ManifestFile { get; set; }
+
     /// <summary>
     /// The running game's version as the game prints it.
     /// </summary>
@@ -501,17 +592,100 @@ internal static class GameMods
     public static Dictionary<string, ModFacts> Enabled(object scan, IEnumerable<(string Id, bool Enabled)> manifest)
     {
         HashSet<string> enabled = [.. manifest.Where(entry => entry.Enabled).Select(entry => entry.Id)];
+        return All(scan).Where(mod => enabled.Contains(mod.Key)).ToDictionary(StringComparer.Ordinal);
+    }
+
+    /// <summary>
+    /// Every mod of <paramref name="scan"/>, the game's scan of the Mods folder, by id.
+    /// </summary>
+    public static Dictionary<string, ModFacts> All(object scan)
+    {
         Dictionary<string, ModFacts> facts = new(StringComparer.Ordinal);
         foreach (object mod in (System.Collections.IEnumerable)Traverse.Create(scan).Field("Valid").GetValue())
         {
             ModFacts one = Facts(mod);
-            if (enabled.Contains(one.Id))
-            {
-                facts[one.Id] = one;
-            }
+            facts[one.Id] = one;
         }
         return facts;
     }
+
+    /// <summary>
+    /// The game's version value of <paramref name="version"/>, MAJOR.MINOR.PATCH, for <see cref="ModRequirement.Accepts"/>,
+    /// or null when the game does not read it as a version.
+    /// </summary>
+    public static object? ParseVersion(string version)
+    {
+        try
+        {
+            return AccessTools.Method(AccessTools.TypeByName("Torpedia.VersionInfo"), "Parse", [typeof(string)]).Invoke(null, [version]);
+        }
+        catch (TargetInvocationException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Sets the mods <paramref name="ids"/> to disabled in the manifest file, read anew so that what the player changed
+    /// in the game's mod list since the start is kept.
+    /// </summary>
+    public static void Disable(IReadOnlySet<string> ids)
+    {
+        object manifest = ReadManifest();
+        foreach (object entry in (System.Collections.IEnumerable)Traverse.Create(manifest).Property("Mods").GetValue())
+        {
+            Traverse traverse = Traverse.Create(entry);
+            if (ids.Contains(traverse.Property<string>("Id").Value))
+            {
+                traverse.Field<bool>("Enabled").Value = false;
+            }
+        }
+        Write(ManifestFile.ManifestPath, manifest);
+    }
+
+    /// <summary>
+    /// Sets the installed mods <paramref name="ids"/> to enabled in the manifest file, read anew, and moves each before
+    /// the first mod that requires it.
+    /// </summary>
+    public static void Enable(IReadOnlyCollection<string> ids, object scan) => Place(ReadManifest(), ManifestFile.ManifestPath, ids, scan);
+
+    /// <summary>
+    /// Enables the mods <paramref name="added"/> in <paramref name="manifest"/>, the game's manifest, moves each before
+    /// the first mod that requires it, and writes the manifest file.
+    /// </summary>
+    public static void Place(object manifest, string manifestPath, IReadOnlyCollection<string> added, object scan)
+    {
+        Dictionary<string, ModFacts> facts = All(scan);
+        System.Collections.IList mods = (System.Collections.IList)Traverse.Create(manifest).Property("Mods").GetValue();
+        Dictionary<string, object> entries = [];
+        List<string> ids = [];
+        foreach (object entry in mods)
+        {
+            Traverse traverse = Traverse.Create(entry);
+            string id = traverse.Property<string>("Id").Value;
+            entries[id] = entry;
+            ids.Add(id);
+            if (added.Contains(id))
+            {
+                traverse.Field<bool>("Enabled").Value = true;
+            }
+        }
+        List<string> placed = ModInstall.Placed(
+            ids, added, id => facts.TryGetValue(id, out ModFacts? mod) ? mod.Requires.Select(required => required.Id) : []);
+        mods.Clear();
+        foreach (string id in placed)
+        {
+            mods.Add(entries[id]);
+        }
+        Write(manifestPath, manifest);
+    }
+
+    private static object ReadManifest() =>
+        AccessTools.Method("Torpedia.ModSystem.ContentLibrary:ReadOrCreateModManifest").Invoke(null, [ManifestFile.ModsRoot, ManifestFile.ManifestPath])
+        ?? throw new InvalidOperationException("The game returned no manifest.");
+
+    private static void Write(string manifestPath, object manifest) =>
+        AccessTools.Method("Torpedia.ModSystem.ContentLibrary:WriteModManifestFile").Invoke(null, [manifestPath, manifest]);
 
     /// <summary>
     /// Has the game read the mod staged in <paramref name="stage"/>, a folder directly inside

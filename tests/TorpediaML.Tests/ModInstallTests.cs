@@ -305,7 +305,8 @@ public sealed class ModInstallTests : IDisposable
             Facts("soil", "0.1.0"),
             Facts("tools", "0.1.0"));
 
-        await Assert.That(ModInstall.Ordered(["garden", "botany", "fish", "soil"], enabled)).IsEquivalentTo(["soil", "botany", "garden", "fish"], CollectionOrdering.Matching);
+        await Assert.That(ModInstall.Ordered(["garden", "botany", "fish", "soil"], id => enabled.TryGetValue(id, out ModFacts? mod) ? mod.Requires.Select(required => required.Id) : []))
+            .IsEquivalentTo(["soil", "botany", "garden", "fish"], CollectionOrdering.Matching);
     }
 
     [Test]
@@ -375,6 +376,110 @@ public sealed class ModInstallTests : IDisposable
     }
 
     [Test]
+    public async Task Apply_installs_a_ready_mod_that_has_no_folder_and_returns_its_id()
+    {
+        string installed = InstalledMod("Garden", "1.0.0");
+        string target = Path.Combine(Mods, "botany");
+        Stage("botany", "0.2.0", target);
+
+        List<string> added = ModInstall.Apply(Updates, Mods, _ => { }, message => Assert.Fail(message));
+
+        await Assert.That(added).IsEquivalentTo(["botany"], CollectionOrdering.Matching);
+        await Assert.That(File.ReadAllText(Path.Combine(target, "mod.toml"))).Contains("0.2.0");
+        await Assert.That(Directory.GetDirectories(Mods)).IsEquivalentTo([installed, target]);
+        await Assert.That(Directory.Exists(Updates)).IsFalse();
+    }
+
+    [Test]
+    public async Task Apply_returns_no_id_for_an_update()
+    {
+        Stage("botany", "0.2.0", InstalledMod("Botany", "0.1.0"));
+
+        await Assert.That(ModInstall.Apply(Updates, Mods, _ => { }, message => Assert.Fail(message))).IsEmpty();
+    }
+
+    [Test]
+    [Arguments("Elsewhere", "botany")]
+    [Arguments("Mods", "other")]
+    public async Task Apply_installs_only_into_a_folder_named_as_the_id_inside_the_Mods_folder(string parent, string name)
+    {
+        Directory.CreateDirectory(Mods);
+        string target = Path.Combine(Directory.CreateDirectory(Path.Combine(_folder, parent)).FullName, name);
+        Stage("botany", "0.2.0", target);
+        List<string> warnings = [];
+
+        List<string> added = ModInstall.Apply(Updates, Mods, _ => { }, warnings.Add);
+
+        await Assert.That(added).IsEmpty();
+        await Assert.That(warnings).HasSingleItem();
+        await Assert.That(Directory.Exists(target)).IsFalse();
+    }
+
+    [Test]
+    public async Task Refusal_lets_a_new_install_miss_a_mod_it_requires_but_not_break_a_range()
+    {
+        Dictionary<string, ModFacts> enabled = Enabled(Facts("garden", "1.0.0", requires: [Range("botany", "0.2.0")]));
+
+        await Assert.That(ModInstall.Refusal(Facts("botany", "0.2.0", requires: [Range("soil", "1.0.0")]), "botany", "0.2.0", enabled, "1.0.0", _noneUnchecked, newInstall: true)).IsNull();
+        await Assert.That(ModInstall.Refusal(Facts("botany", "0.1.0"), "botany", "0.1.0", enabled, "1.0.0", _noneUnchecked, newInstall: true)).IsEqualTo("garden requires botany >= 0.2.0.");
+    }
+
+    [Test]
+    public async Task Closing_disables_the_roots_of_a_mod_that_is_not_ready_and_enables_a_ready_mod_a_root_still_needs()
+    {
+        (ModUpdate, bool)[] rows =
+        [
+            (new ModUpdate("update", "0.1.0", "0.2.0", "", "", null), false),
+            (new ModUpdate("soil", "", "0.1.0", "", "", null) { RequiredBy = ["botany"], Roots = ["garden"] }, false),
+            (new ModUpdate("botany", "0.1.0", "", "", "", null) { RequiredBy = ["garden"], Roots = ["garden"], Enable = true }, true),
+            (new ModUpdate("tools", "0.1.0", "", "", "", null) { RequiredBy = ["garden", "orchard"], Roots = ["garden", "orchard"], Enable = true }, true),
+            (new ModUpdate("water", "", "0.1.0", "", "", null) { RequiredBy = ["orchard"], Roots = ["orchard"] }, true),
+        ];
+
+        (HashSet<string> disable, List<string> enable) = ModInstall.Closing(rows);
+
+        // botany is the mod in between: it is not in the manifest as enabled, so it is not disabled, and nothing left needs it.
+        await Assert.That(disable).IsEquivalentTo(["garden"]);
+        await Assert.That(enable).IsEquivalentTo(["tools"]);
+    }
+
+    [Test]
+    public async Task Unmet_holds_a_mod_whose_required_mod_is_not_enabled_and_the_mods_that_require_that_one()
+    {
+        ModFacts[] mods =
+        [
+            Facts("soil", "1.0.0"),
+            Facts("botany", "0.1.0", requires: [Range("water", "0.1.0")]),
+            Facts("garden", "1.0.0", requires: [Range("botany", "0.1.0"), Range("soil", "0.1.0")]),
+            Facts("tools", "1.0.0", requires: [Range("soil", "0.1.0")]),
+        ];
+
+        HashSet<string> unmet = ModInstall.Unmet(mods, ["core", "soil", "botany", "garden", "tools"]);
+
+        await Assert.That(unmet).IsEquivalentTo(["botany", "garden"]);
+    }
+
+    [Test]
+    public async Task Placed_moves_an_added_mod_before_the_first_mod_that_requires_it()
+    {
+        Dictionary<string, string[]> requires = new() { ["garden"] = ["botany"], ["orchard"] = ["botany"], ["botany"] = ["soil"] };
+
+        List<string> placed = ModInstall.Placed(
+            ["core", "tools", "garden", "orchard", "soil", "botany"], ["botany", "soil"], id => requires.GetValueOrDefault(id, []));
+
+        await Assert.That(placed).IsEquivalentTo(["core", "tools", "soil", "botany", "garden", "orchard"], CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task Placed_keeps_the_order_when_nothing_requires_the_added_mod_or_it_is_already_first()
+    {
+        Dictionary<string, string[]> requires = new() { ["garden"] = ["botany"], ["botany"] = ["garden"] };
+
+        await Assert.That(ModInstall.Placed(["core", "botany", "garden", "tools"], ["botany", "tools"], id => requires.GetValueOrDefault(id, [])))
+            .IsEquivalentTo(["core", "botany", "garden", "tools"], CollectionOrdering.Matching);
+    }
+
+    [Test]
     public async Task Apply_clears_what_is_staged_but_not_ready()
     {
         string target = InstalledMod("Botany", "0.1.0");
@@ -387,11 +492,11 @@ public sealed class ModInstallTests : IDisposable
         await Assert.That(File.ReadAllText(Path.Combine(target, "mod.toml"))).Contains("0.1.0");
     }
 
-    private static ModFacts Facts(string id, string version, bool fitsGame = true, ModRequirement[]? requires = null, ModRequirement[]? incompatible = null) =>
+    internal static ModFacts Facts(string id, string version, bool fitsGame = true, ModRequirement[]? requires = null, ModRequirement[]? incompatible = null) =>
         new(id, version, Version.Parse(version), fitsGame, ">= 2.0.0", requires ?? [], incompatible ?? []);
 
     // A requirement of at least min and, when it is given, below below, as the game writes it.
-    private static ModRequirement Range(string id, string min, string? below = null) => new(
+    internal static ModRequirement Range(string id, string min, string? below = null) => new(
         id,
         below is null ? $"{id} >= {min}" : $"{id} >= {min} < {below}",
         version => (Version)version >= Version.Parse(min) && (below is null || (Version)version < Version.Parse(below)));

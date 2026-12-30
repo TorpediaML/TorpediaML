@@ -11,6 +11,25 @@ public sealed class ModUpdatesTests : IDisposable
     public void Dispose() => Directory.Delete(_modsRoot, true);
 
     [Test]
+    public async Task Check_does_not_offer_a_version_that_does_not_fit()
+    {
+        FakeSource source = new(new() { ["test:tagged"] = "0.3.0", ["test:free"] = "0.3.0" });
+        UpdatableMod[] mods = [new("tagged", "0.1.0", "test:tagged"), new("free", "0.1.0", "test:free"), new("listed", "0.1.0", null)];
+        ConcurrentQueue<string> log = new();
+
+        List<ModUpdate> updates = await ModUpdates.Check(
+            mods,
+            [source],
+            id => Task.FromResult<string?>(ModIndexTests.Entry(id, ModIndexTests.Version("0.2.0"), ModIndexTests.Version("0.3.0"))),
+            log.Enqueue,
+            preview: false,
+            (id, version) => id == "free" || version != "0.3.0");
+
+        await Assert.That(updates.Select(update => (update.Id, update.Latest))).IsEquivalentTo([("free", "0.3.0"), ("listed", "0.2.0")], CollectionOrdering.Matching);
+        await Assert.That(log).IsEquivalentTo(["tagged: 0.3.0 is released, but an enabled mod requires another version, so it is not offered"]);
+    }
+
+    [Test]
     [Arguments("version = \"0.1.0\"\n\n[torpediaml.github]\nurl = \"https://github.com/o/r\"\n", "0.1.0", "https://github.com/o/r", null, false)]
     [Arguments("version = '0.1.0' # note\r\n[torpediaml.github] # ours\r\nurl = 'https://github.com/o/r'\r\n", "0.1.0", "https://github.com/o/r", null, false)]
     [Arguments("id = \"m\"\nversion = \"0.1.0\"\n", "0.1.0", null, null, false)]

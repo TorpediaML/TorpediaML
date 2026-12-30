@@ -20,9 +20,38 @@ internal sealed record ModUpdate(
     string Id, string Installed, string Latest, string ReleaseUrl, string DownloadUrl, string? Address, ListedFile? File = null, string? Named = null)
 {
     /// <summary>
-    /// True when <see cref="Latest"/> is below <see cref="Installed"/>: a release that replaces an installed preview.
+    /// The mods that require this mod, when it is listed because one of them cannot load as things are: this mod is not
+    /// installed, is disabled, or is installed at a version outside a range. Null for an ordinary update.
     /// </summary>
-    public bool GoBack => Updater.ParseTag(Latest, preview: true) < Updater.ParseTag(Installed, preview: true);
+    public IReadOnlyList<string>? RequiredBy { get; init; }
+
+    /// <summary>
+    /// The enabled mods that cannot load without this mod, directly or through the mods in <see cref="RequiredBy"/>.
+    /// </summary>
+    public IReadOnlyList<string>? Roots { get; init; }
+
+    /// <summary>
+    /// True when the mod is installed and disabled, and is to be enabled. With an empty <see cref="Latest"/> that is
+    /// all there is to do.
+    /// </summary>
+    public bool Enable { get; init; }
+
+    /// <summary>
+    /// Why a mod in <see cref="RequiredBy"/>'s place cannot be put right. The addresses and <see cref="Latest"/> are
+    /// then empty.
+    /// </summary>
+    public string? Unavailable { get; init; }
+
+    /// <summary>
+    /// True when the mod is not installed. <see cref="Installed"/> is then empty.
+    /// </summary>
+    public bool Added => RequiredBy is not null && Installed.Length == 0;
+
+    /// <summary>
+    /// True when <see cref="Latest"/> is below <see cref="Installed"/>: a release that replaces an installed preview, or
+    /// a lower version that the mods requiring it accept.
+    /// </summary>
+    public bool GoBack => Installed.Length > 0 && Updater.ParseTag(Latest, preview: true) < Updater.ParseTag(Installed, preview: true);
 }
 
 /// <summary>
@@ -109,9 +138,11 @@ internal static partial class ModUpdates
     private static Task? _launchCheck;
 
     /// <summary>
-    /// Starts the check on a background thread and returns at once. The check at start is skipped when the player
-    /// turned off <see cref="SettingsManager.CheckForModUpdates"/>; changing
-    /// <see cref="SettingsManager.PreviewModUpdates"/> runs it either way.
+    /// Starts the check on a background thread and returns at once. The check for updates at start is skipped when the
+    /// player turned off <see cref="SettingsManager.CheckForModUpdates"/>; changing
+    /// <see cref="SettingsManager.PreviewModUpdates"/> runs it either way. A mod that an enabled mod requires and that
+    /// is not installed, is disabled or is at a version outside the range is looked up at start either way, as the mod
+    /// that requires it does not load without it.
     /// </summary>
     /// <param name="manifest">The reconciled manifest entries.</param>
     /// <param name="folders">Mod folder by mod id.</param>
@@ -125,9 +156,8 @@ internal static partial class ModUpdates
         if (!SettingsManager.CheckForModUpdates.Value)
         {
             LogFile.Write("mod update check is off in Settings > TorpediaML");
-            return;
         }
-        Volatile.Write(ref _launchCheck, Run(manifest, folders, launch: true));
+        Volatile.Write(ref _launchCheck, Run(manifest, folders, launch: true, SettingsManager.CheckForModUpdates.Value));
     }
 
     /// <summary>
@@ -140,23 +170,51 @@ internal static partial class ModUpdates
     /// </summary>
     public static void DropPending() => Volatile.Write(ref _pending, null);
 
-    private static void OnPreviewChanged(bool preview) => Run(_installed.Manifest, _installed.Folders, launch: false);
+    private static void OnPreviewChanged(bool preview) => Run(_installed.Manifest, _installed.Folders, launch: false, checkUpdates: true);
 
-    private static Task Run(IEnumerable<(string Id, bool Enabled)> manifest, IReadOnlyDictionary<string, string> folders, bool launch)
+    // Mods that are required and not met are looked up only at launch: later the manifest read at launch no longer
+    // says which mods are enabled.
+    private static Task Run(IEnumerable<(string Id, bool Enabled)> manifest, IReadOnlyDictionary<string, string> folders, bool launch, bool checkUpdates)
     {
         return Task.Run(async () =>
         {
             try
             {
-                List<UpdatableMod> mods = Find(manifest, folders);
                 TimeSpan timeout = launch ? Updater.LaunchTimeout : Updater.CheckTimeout;
-                using HttpClient index = ModIndex.CreateClient(timeout);
-                List<ModUpdate> updates = await Check(
-                    mods, [new GitHubSource(timeout)], id => ModIndex.Fetch(index, id), message => LogFile.Warn(message), SettingsManager.PreviewModUpdates.Value);
-                LogFile.Write($"{updates.Count} of {mods.Count} mod(s) with an update address or in the mod index have an update");
-                foreach (ModUpdate update in updates)
+                using HttpClient http = ModIndex.CreateClient(timeout);
+                Func<string, Task<string?>> index = ModIndex.Lookup(() => ModIndex.FetchAll(http));
+                List<ModUpdate> updates = [];
+                if (checkUpdates)
                 {
-                    LogFile.Write($"{update.Id} {update.Latest} is available, {update.Installed} is installed: {update.ReleaseUrl}");
+                    List<UpdatableMod> mods = Find(manifest, folders);
+                    updates = await Check(
+                        mods, [new GitHubSource(timeout)], index, message => LogFile.Warn(message), SettingsManager.PreviewModUpdates.Value,
+                        Fits(manifest));
+                    LogFile.Write($"{updates.Count} of {mods.Count} mod(s) with an update address or in the mod index have an update");
+                    foreach (ModUpdate update in updates)
+                    {
+                        LogFile.Write($"{update.Id} {update.Latest} is available, {update.Installed} is installed: {update.ReleaseUrl}");
+                    }
+                }
+                if (launch)
+                {
+                    RequiredMods required = new(
+                        GameMods.All(_installed.Scan),
+                        new HashSet<string>(manifest.Where(entry => entry.Enabled).Select(entry => entry.Id)),
+                        id => Updatable(id, folders, log: null) is { Address: null } mod ? mod : null,
+                        index,
+                        GameMods.ParseVersion,
+                        message => LogFile.Warn(message),
+                        SettingsManager.PreviewModUpdates.Value);
+                    foreach (ModUpdate row in await required.Find())
+                    {
+                        LogFile.Write($"{row.Id} is required by {string.Join(", ", row.RequiredBy!)} and "
+                            + (row.Added ? "not installed" : $"{row.Installed} is installed{(row.Enable ? " and disabled" : "")}") + ": "
+                            + (row.Unavailable ?? (row.Latest.Length == 0 ? "it can be enabled" : $"{row.Latest} is available at {row.ReleaseUrl}")));
+                        // The version that the mods requiring it accept is offered, not the update found above.
+                        updates.RemoveAll(update => update.Id == row.Id);
+                        updates.Add(row);
+                    }
                 }
                 if (updates.Count > 0 && launch && Updater.LaunchGivenUp)
                 {
@@ -188,18 +246,41 @@ internal static partial class ModUpdates
             {
                 continue;
             }
-            string toml = Path.Combine(folder, "mod.toml");
-            if (!File.Exists(toml))
+            if (Updatable(id, folders, message => LogFile.Warn($"{id}: {message}")) is UpdatableMod mod)
             {
-                continue;
-            }
-            (string? version, string? address, _, bool index) = ReadToml(File.ReadAllText(toml), message => LogFile.Warn($"{id}: {message}"));
-            if (version is not null && (index || address is not null))
-            {
-                mods.Add(new UpdatableMod(id, version, index ? null : address, index ? address : null));
+                mods.Add(mod);
             }
         }
         return mods;
+    }
+
+    // The installed mod id as its mod.toml has it checked for updates, or null when it names neither the index nor an
+    // address, or has no version.
+    private static UpdatableMod? Updatable(string id, IReadOnlyDictionary<string, string> folders, Action<string>? log)
+    {
+        if (!folders.TryGetValue(id, out string? folder) || !File.Exists(Path.Combine(folder, "mod.toml")))
+        {
+            return null;
+        }
+        (string? version, string? address, _, bool index) = ReadToml(File.ReadAllText(Path.Combine(folder, "mod.toml")), log);
+        return version is not null && (index || address is not null) ? new UpdatableMod(id, version, index ? null : address, index ? address : null) : null;
+    }
+
+    // Returns whether every enabled mod that requires a mod id accepts a version of it. Everything is accepted when the
+    // game's mods cannot be read, as the download is checked against them again.
+    private static Func<string, string, bool> Fits(IEnumerable<(string Id, bool Enabled)> manifest)
+    {
+        try
+        {
+            ModFacts[] enabled = [.. GameMods.Enabled(_installed.Scan, manifest).Values];
+            return (id, version) => enabled.All(mod => mod.Requires.All(required =>
+                required.Id != id || (GameMods.ParseVersion(version.Split('-')[0]) is object parsed && required.Accepts(parsed))));
+        }
+        catch (Exception e)
+        {
+            LogFile.Warn("the mods that enabled mods require could not be read, so updates are not checked against them: " + e.Message);
+            return (_, _) => true;
+        }
     }
 
     /// <summary>
@@ -270,12 +351,14 @@ internal static partial class ModUpdates
     /// index entry of a mod with no address, all mods at once, and returns the mods whose latest version
     /// <see cref="Updater.Offers"/> offers, previews included when <paramref name="preview"/> is true. A mod no source
     /// accepts is never requested. A mod whose check fails is reported to <paramref name="log"/> and left out;
-    /// this never throws for one mod.
+    /// this never throws for one mod. A version of a mod id that <paramref name="fits"/>, when given, does not accept is
+    /// not offered, so that an update does not stop a mod that requires it from loading.
     /// </summary>
     internal static async Task<List<ModUpdate>> Check(
-        IEnumerable<UpdatableMod> mods, IReadOnlyList<IModUpdateSource> sources, Func<string, Task<string?>> indexEntry, Action<string> log, bool preview)
+        IEnumerable<UpdatableMod> mods, IReadOnlyList<IModUpdateSource> sources, Func<string, Task<string?>> indexEntry, Action<string> log, bool preview,
+        Func<string, string, bool>? fits = null)
     {
-        ModUpdate?[] results = await Task.WhenAll(mods.Select(mod => CheckOne(mod, sources, indexEntry, log, preview)));
+        ModUpdate?[] results = await Task.WhenAll(mods.Select(mod => CheckOne(mod, sources, indexEntry, log, preview, fits)));
         return [.. results.OfType<ModUpdate>()];
     }
 
@@ -300,7 +383,8 @@ internal static partial class ModUpdates
     }
 
     private static async Task<ModUpdate?> CheckOne(
-        UpdatableMod mod, IReadOnlyList<IModUpdateSource> sources, Func<string, Task<string?>> indexEntry, Action<string> log, bool preview)
+        UpdatableMod mod, IReadOnlyList<IModUpdateSource> sources, Func<string, Task<string?>> indexEntry, Action<string> log, bool preview,
+        Func<string, string, bool>? fits)
     {
         IModUpdateSource? source = mod.Address is null ? null : sources.FirstOrDefault(source => source.Accepts(mod.Address));
         if (mod.Address is not null && source is null)
@@ -319,7 +403,7 @@ internal static partial class ModUpdates
             {
                 if (await indexEntry(mod.Id) is string entry)
                 {
-                    return ModIndex.Read(entry, mod, installed, preview);
+                    return ModIndex.Read(entry, mod, installed, preview, fits is null ? null : version => fits(mod.Id, version));
                 }
                 log($"{mod.Id}: it is not listed in the mod index");
                 return null;
@@ -335,9 +419,16 @@ internal static partial class ModUpdates
                 log($"{mod.Id}: latest release tag {tag} is not MAJOR.MINOR.PATCH, so it is ignored");
                 return null;
             }
-            return Updater.Offers(tag, installed, preview, skipped: null)
-                ? new ModUpdate(mod.Id, mod.Version, tag, source.ReleaseUrl(mod.Address, tag), source.DownloadUrl(mod.Address, mod.Id, tag), mod.Address)
-                : null;
+            if (!Updater.Offers(tag, installed, preview, skipped: null))
+            {
+                return null;
+            }
+            if (fits?.Invoke(mod.Id, tag) == false)
+            {
+                log($"{mod.Id}: {tag} is released, but an enabled mod requires another version, so it is not offered");
+                return null;
+            }
+            return new ModUpdate(mod.Id, mod.Version, tag, source.ReleaseUrl(mod.Address, tag), source.DownloadUrl(mod.Address, mod.Id, tag), mod.Address);
         }
         catch (Exception e)
         {
