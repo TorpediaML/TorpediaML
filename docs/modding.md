@@ -438,6 +438,39 @@ To move a mod to the index:
 - Never replace the zip of a listed release. Release a new version instead.
 - An update without `index = true` for a mod that had it asks the player to accept that the mod leaves the index.
 
+### Requiring another mod
+
+Name the mods yours needs in the game's own `requires` list at the top of `mod.toml`:
+
+```toml
+requires = ["electrical-overhaul >= 0.1.0"]
+```
+
+Add the same list to each version of your mod's entry in the mod index. The index's check compares it with `mod.toml`
+and prints the text to paste when they differ.
+
+When your mod is enabled and a mod it requires is not installed, is disabled, or is installed at a version outside the
+range, TorpediaML puts that right at the start of the game. It lists the mod in the update popup with the mods that
+require it, and the player agrees by checking the mod and pressing the button.
+
+- **Not installed:** TorpediaML downloads the highest listed version that fits the range of every mod requiring it,
+  checks it against the hash and size in the index, and has the game accept it as it does an update. A mod with code asks
+  the player once more before it is used. At the next start the mod is installed, enabled, and listed before the mods
+  that require it.
+- **Disabled:** the mod is enabled and listed before the mods that require it. Nothing is downloaded.
+- **At a version outside the range:** the highest listed version that fits replaces it, also when that is a lower version.
+  This needs `index = true` in the installed mod, so that a mod of your own with the same id is never replaced.
+- **Chains:** the mods that a downloaded version requires are read from its index entry and offered in the same popup, and
+  so on down the chain. A version is passed over when a mod it requires cannot be had, for the highest version that can
+  be used.
+- **Declined or not possible:** when the player closes the popup without a mod listed there, or the index does not list
+  it or lists no version that fits, the enabled mods that cannot load without it are disabled in the game's mod list.
+  Enabling one again asks again at the next start.
+- When the index cannot be reached your mod stays enabled and the next start asks again. Until the required mod is
+  enabled the game does not load your mod's content and TorpediaML does not load its code.
+- Only a mod that is listed in the index can be downloaded, so list a mod that others require.
+- An update of a mod is offered only at a version that every enabled mod requiring it accepts.
+
 ### Notes for players whose save was made with another version
 
 When a player loads a save made with different mods, the game opens "Mods Changed Since This Save" and lists each mod
