@@ -287,6 +287,10 @@ the save through autosaves, rollbacks and copies. The data is a class of your ow
 constructor, laid out with the `System.Xml.Serialization` attributes as the game lays out its own saves: values in
 attributes, names in PascalCase, `Id` to tell rows apart, and child elements for nesting.
 
+Which state needs it depends on what already saves it. A field the game's own class saves needs nothing. A new field on
+your own `Thing` subclass, or state you patch onto a game thing, needs save data. A preference that is the same in every
+save is a mod setting.
+
 ```csharp
 public sealed class TankData
 {
@@ -330,6 +334,7 @@ In the save that is:
   saved under one name is not found under another, and two classes with the same name replace each other.
 - `Set` takes the object as it is at that call, so changing it afterwards changes nothing until you `Set` it again. It
   throws `ArgumentException` when the class cannot be serialized or holds a character XML cannot hold.
+- `Set` serializes the object on every call, so call it when the data changes or at save time, not per tick.
 - `Get` returns a new object each call, or null when there is none. A member the save lacks keeps the value your
   constructor gives it, and one the class lacks is ignored. When the save does not read as your class, for example
   after you changed a number to text or the reverse, `Get` returns null with a WARN line. The save keeps that data
@@ -339,15 +344,22 @@ In the save that is:
   a new one when `ThingCreator` returns it. Before that `Set` keeps nothing and `Get` returns null, with a WARN line.
 - `Set` reaches the file the next time the game saves.
 - The data stays in the save when your mod is turned off or removed, and when the thing is gone.
+- Data this TorpediaML cannot read, because a newer one saved it or it is damaged, is left untouched in the save, with
+  an ERROR line in `TorpediaML.log`. Until the loader is updated or the data repaired, `Get` returns null and `Set`
+  keeps nothing in that save, each with a WARN line.
 
 A mod built against `0.7.0-preview.1` that uses the calls with a key does not work on a newer TorpediaML: move it to
 a data class and build it again. The values it saved are not read, and the next save drops them.
+
+A save written by `0.7.0-preview.2` marks its data as format 2, which reads as newer and is left untouched. To use it,
+change `Format="2"` to `Format="1"` in `TorpediaML.GridBase.xml` inside the save.
 
 It is lost when:
 
 - the save is written by the game without TorpediaML, or with a TorpediaML from before this feature
 - the save is written again by `0.7.0-preview.1` after a newer TorpediaML has saved it
 - a vessel is exported as a blueprint
+- the player moves the thing in the ship editor, which makes it a new thing with a new id, so its data starts again
 - the game finds a thing's id already taken while loading and gives the thing a new one, which it logs as an error
 - a game update breaks this feature, which is an ERROR line in `TorpediaML.log`
 
