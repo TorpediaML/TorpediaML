@@ -14,6 +14,9 @@ namespace TorpediaML;
 /// <param name="kept">False when saves cannot carry the data, so none is held and every read gives null.</param>
 internal sealed class ModSaveStore(bool kept = true)
 {
+    // The layout ToXml writes, and the highest Read takes apart.
+    private const int _format = 2;
+
     // One serializer per type, as making one generates code.
     private static readonly ConcurrentDictionary<Type, XmlSerializer> _serializers = [];
 
@@ -29,13 +32,18 @@ internal sealed class ModSaveStore(bool kept = true)
     // One line per mod and class: a mod may read its data every frame.
     private readonly HashSet<(string ModId, string Name)> _warned = [];
 
+    // An entry that cannot be taken apart, as it was read. It is written back unchanged, so its data is never dropped.
+    private byte[]? _unread;
+
     public void Set<T>(string modId, long thingId, T data) where T : class
     {
         ArgumentNullException.ThrowIfNull(data);
         XElement element = Serialize(data);
         if (!kept)
         {
-            Warn(modId, typeof(T).Name, "is not kept: TorpediaML cannot keep mod data in saves on this version of the game");
+            Warn(modId, typeof(T).Name, _unread is null
+                ? "is not kept: TorpediaML cannot keep mod data in saves on this version of the game"
+                : "is not kept: this save's mod data could not be read and is left unchanged");
             return;
         }
         if (thingId <= 0)
@@ -53,6 +61,11 @@ internal sealed class ModSaveStore(bool kept = true)
 
     public T? Get<T>(string modId, long thingId) where T : class
     {
+        if (_unread is not null)
+        {
+            Warn(modId, typeof(T).Name, "is not read: this save's mod data could not be read and is left unchanged");
+            return null;
+        }
         if (thingId <= 0)
         {
             Warn(modId, typeof(T).Name, "was read from a thing that has no id yet");
@@ -87,11 +100,15 @@ internal sealed class ModSaveStore(bool kept = true)
     /// </summary>
     public byte[]? ToXml()
     {
+        if (_unread is not null)
+        {
+            return _unread;
+        }
         if (_things.Count == 0)
         {
             return null;
         }
-        XElement root = new("TorpediaML", new XAttribute("Format", 2),
+        XElement root = new("TorpediaML", new XAttribute("Format", _format),
             new XElement("Mods",
                 from thing in _things
                 group thing by thing.Key.ModId into mod
@@ -106,22 +123,40 @@ internal sealed class ModSaveStore(bool kept = true)
         return stream.ToArray();
     }
 
-    /// <exception cref="XmlException">The content is not XML.</exception>
-    /// <exception cref="FormatException">The content is not a save entry.</exception>
+    /// <summary>
+    /// The store of a save entry. An entry that is damaged or in a newer format gives a store that holds no data for mods
+    /// and writes the entry back as it was read.
+    /// </summary>
     public static ModSaveStore Read(Stream xml)
     {
-        ModSaveStore store = new();
-        // Whitespace is not preserved, as the file's indentation would become part of each mod's data.
-        XElement root = XElement.Load(xml);
-        foreach (XElement thing in root.Elements("Mods").Elements("Mod").Elements("ThingData"))
+        using MemoryStream entry = new();
+        xml.CopyTo(entry);
+        entry.Position = 0;
+        try
         {
-            (string, long) id = (Attribute(thing.Parent!, "Id"), long.Parse(Attribute(thing, "Id"), CultureInfo.InvariantCulture));
-            if (thing.HasElements)
+            // Whitespace is not preserved, as the file's indentation would become part of each mod's data.
+            XElement root = XElement.Load(entry);
+            // Checked before the things are read, as a newer layout need not parse as this one.
+            if ((int?)root.Attribute("Format") is int format && format > _format)
             {
-                store._things[id] = new XElement("ThingData", thing.Elements());
+                throw new FormatException($"It is in format {format} and this TorpediaML reads up to {_format}, so update TorpediaML.");
             }
+            ModSaveStore store = new();
+            foreach (XElement thing in root.Elements("Mods").Elements("Mod").Elements("ThingData"))
+            {
+                (string, long) id = (Attribute(thing.Parent!, "Id"), long.Parse(Attribute(thing, "Id"), CultureInfo.InvariantCulture));
+                if (thing.HasElements)
+                {
+                    store._things[id] = new XElement("ThingData", thing.Elements());
+                }
+            }
+            return store;
         }
-        return store;
+        catch (Exception e) when (e is XmlException or FormatException or OverflowException)
+        {
+            LogFile.Error($"this save's mod data could not be read, so it is left unchanged and mods cannot use it: {e.Message}");
+            return new ModSaveStore(kept: false) { _unread = entry.ToArray() };
+        }
     }
 
     private static XmlSerializer Serializer(Type type) => _serializers.GetOrAdd(type, static type => new XmlSerializer(type));

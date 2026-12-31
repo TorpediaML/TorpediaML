@@ -221,6 +221,18 @@ public sealed class ModSaveStoreTests : IDisposable
     }
 
     [Test]
+    public async Task An_entry_in_a_newer_format_is_written_back_unchanged()
+    {
+        const string Entry = "<TorpediaML  Format='3'>\r\n\t<Mods><Mod Id='fisheries'><ThingData Id='a-1' ><TankData KeepCount='6'/></ThingData></Mod></Mods>\n</TorpediaML>\n\n";
+        ModSaveStore loaded = Read(Entry);
+
+        loaded.Set("fisheries", 1, Tank());
+
+        await Assert.That(loaded.Get<TankData>("fisheries", 1)).IsNull();
+        await Assert.That(loaded.ToXml()!).IsEquivalentTo(Encoding.UTF8.GetBytes(Entry), CollectionOrdering.Matching);
+    }
+
+    [Test]
     public async Task A_preview_entry_reads_as_empty()
     {
         ModSaveStore loaded = Read("""<TorpediaML Version="1"><Mod Id="fisheries"><Thing Id="524"><Value Key="keepCount">6</Value></Thing></Mod></TorpediaML>""");
@@ -268,7 +280,18 @@ public sealed class ModSaveStoreTests : IDisposable
     [Arguments("<TorpediaML")]
     [Arguments("""<TorpediaML Format="2"><Mods><Mod Id="m"><ThingData Id="x" /></Mod></Mods></TorpediaML>""")]
     [Arguments("""<TorpediaML Format="2"><Mods><Mod><ThingData Id="1" /></Mod></Mods></TorpediaML>""")]
-    public void A_damaged_entry_is_reported(string xml) => Assert.Throws<Exception>(() => Read(xml));
+    [Arguments("""<TorpediaML Format="2"><Mods><Mod Id="m"><ThingData Id="99999999999999999999" /></Mod></Mods></TorpediaML>""")]
+    [Arguments("""<TorpediaML Format="x" />""")]
+    [Arguments("")]
+    public async Task A_damaged_entry_is_written_back_unchanged(string xml)
+    {
+        ModSaveStore loaded = Read(xml);
+
+        loaded.Set("m", 1, Tank());
+
+        await Assert.That(loaded.Get<TankData>("m", 1)).IsNull();
+        await Assert.That(Written(loaded)).IsEqualTo(xml);
+    }
 
     [Test]
     public async Task A_save_with_no_entry_loads_with_no_values()
