@@ -15,7 +15,7 @@ namespace TorpediaML;
 internal sealed class ModSaveStore(bool kept = true)
 {
     // The layout ToXml writes, and the highest Read takes apart.
-    private const int _format = 2;
+    private const int _format = 1;
 
     // One serializer per type, as making one generates code.
     private static readonly ConcurrentDictionary<Type, XmlSerializer> _serializers = [];
