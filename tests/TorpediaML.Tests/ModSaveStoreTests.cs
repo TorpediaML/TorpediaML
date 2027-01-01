@@ -201,6 +201,20 @@ public sealed class ModSaveStoreTests : IDisposable
     }
 
     [Test]
+    public async Task A_null_survives_a_save_only_where_the_save_can_say_so()
+    {
+        _store.Set("fisheries", 1, new Optional { Count = null, Marked = null, Plain = null, Attribute = null });
+
+        Optional loaded = Reload(_store).Get<Optional>("fisheries", 1)!;
+
+        await Assert.That(loaded.Count).IsNull();
+        await Assert.That(loaded.Marked).IsNull();
+        await Assert.That(loaded.Plain).IsEqualTo("default");
+        await Assert.That(loaded.Attribute).IsEqualTo("default");
+        Assert.Throws<ArgumentException>(() => _store.Set("fisheries", 1, new OptionalAttribute()));
+    }
+
+    [Test]
     public async Task A_thing_with_no_id_keeps_nothing()
     {
         _store.Set("fisheries", 0, Tank());
@@ -344,6 +358,25 @@ public sealed class ModSaveStoreTests : IDisposable
     {
         [XmlAttribute]
         public string Text { get; set; } = "";
+    }
+
+    public sealed class Optional
+    {
+        public int? Count { get; set; } = 4;
+
+        [XmlElement(IsNullable = true)]
+        public string? Marked { get; set; } = "default";
+
+        public string? Plain { get; set; } = "default";
+
+        [XmlAttribute]
+        public string? Attribute { get; set; } = "default";
+    }
+
+    public sealed class OptionalAttribute
+    {
+        [XmlAttribute]
+        public int? Count { get; set; }
     }
 
     public sealed class NoConstructor(int value)

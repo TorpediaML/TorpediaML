@@ -340,6 +340,10 @@ In the save that is:
   after you changed a number to text or the reverse, `Get` returns null with a WARN line. The save keeps that data
   until you `Set` the class again.
 - A string that is only spaces is not kept when it is written as an element. Put such a value in an attribute.
+- A null is saved only where the save can say so: in an element of a nullable value type such as `int?`, or in one
+  marked `[XmlElement(IsNullable = true)]`. Any other null member is left out of the save, so `Get` gives it the value
+  your constructor does. Leave such a member null in the constructor, or mark it. A nullable value type cannot be an
+  attribute.
 - Use both on the game's main thread, once the thing has its id. A loading thing has it from `DeserializeSave` on, and
   a new one when `ThingCreator` returns it. Before that `Set` keeps nothing and `Get` returns null, with a WARN line.
 - `Set` reaches the file the next time the game saves.
@@ -347,6 +351,8 @@ In the save that is:
 - Data this TorpediaML cannot read, because a newer one saved it or it is damaged, is left untouched in the save, with
   an ERROR line in `TorpediaML.log`. Until the loader is updated or the data repaired, `Get` returns null and `Set`
   keeps nothing in that save, each with a WARN line.
+
+[Mod save data format](save-format.md) has the layout of the whole entry, for tools that read saves.
 
 A mod built against `0.7.0-preview.1` that uses the calls with a key does not work on a newer TorpediaML: move it to
 a data class and build it again. The values it saved are not read, and the next save drops them.
