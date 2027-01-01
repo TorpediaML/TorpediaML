@@ -64,10 +64,3 @@ A loader that raises it must still read every lower number, or the saves people 
 
 Keep new data in this entry. A second entry in the zip has no guard: an older loader does not write it, so it is
 dropped without a log line.
-
-## Entries from the 0.7.0 previews
-
-- `0.7.0-preview.1` wrote `<TorpediaML Version="1">` with another layout. It has no `Format`, reads as holding nothing,
-  and is gone at the next save.
-- `0.7.0-preview.2` wrote this layout as `Format="2"`, which reads as higher. Changing it to `Format="1"` makes it
-  readable.

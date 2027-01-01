@@ -354,16 +354,9 @@ In the save that is:
 
 [Mod save data format](save-format.md) has the layout of the whole entry, for tools that read saves.
 
-A mod built against `0.7.0-preview.1` that uses the calls with a key does not work on a newer TorpediaML: move it to
-a data class and build it again. The values it saved are not read, and the next save drops them.
-
-A save written by `0.7.0-preview.2` marks its data as format 2, which reads as newer and is left untouched. To use it,
-change `Format="2"` to `Format="1"` in `TorpediaML.GridBase.xml` inside the save.
-
 It is lost when:
 
 - the save is written by the game without TorpediaML, or with a TorpediaML from before this feature
-- the save is written again by `0.7.0-preview.1` after a newer TorpediaML has saved it
 - a vessel is exported as a blueprint
 - the player moves the thing in the ship editor, which makes it a new thing with a new id, so its data starts again
 - the game finds a thing's id already taken while loading and gives the thing a new one, which it logs as an error

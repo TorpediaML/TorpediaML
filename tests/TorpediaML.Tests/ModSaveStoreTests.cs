@@ -247,7 +247,7 @@ public sealed class ModSaveStoreTests : IDisposable
     }
 
     [Test]
-    public async Task A_preview_entry_reads_as_empty()
+    public async Task An_entry_in_another_layout_reads_as_empty()
     {
         ModSaveStore loaded = Read("""<TorpediaML Version="1"><Mod Id="fisheries"><Thing Id="524"><Value Key="keepCount">6</Value></Thing></Mod></TorpediaML>""");
 
